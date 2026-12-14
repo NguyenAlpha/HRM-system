@@ -26,10 +26,11 @@ import {
   type AccountActionKind,
   type AccountViewer,
 } from "@/components/account/account-actions"
-import { AccountDetailDialog } from "@/components/account/account-detail-dialog"
+import { AccountDetailPanel } from "@/components/account/account-detail-panel"
 import { RevokeRoleDialog } from "@/components/account/revoke-role-dialog"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
+import { MasterDetail, selectableRowClass } from "@/components/common/master-detail"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { apiErrorMessage, isPortalSessionExpired } from "@/lib/api-helpers"
 import { listAccounts, type Account, type AccountFilters, type AccountPage } from "@/lib/account"
@@ -101,6 +102,10 @@ export function AccountManager({ portal, viewer, onSessionExpired }: {
     return () => { active = false }
   }, [portal, page, revision, keyword, filters.status, filters.roleCode, filters.deleted, sort, requestKey, onSessionExpired])
 
+  // While the detail panel is open the list is narrower, so the last sign-in column is hidden.
+  const compact = viewing !== null
+  const columnCount = compact ? 4 : 5
+
   function changeFilters(next: Partial<AccountFilters>) {
     setPage(0)
     setFilters((current) => ({ ...current, ...next }))
@@ -123,6 +128,9 @@ export function AccountManager({ portal, viewer, onSessionExpired }: {
 
   return (
     <>
+      <MasterDetail detail={viewing && (
+        <AccountDetailPanel key={viewing.id} portal={portal} account={viewing} onClose={() => setViewing(null)} onSessionExpired={onSessionExpired} />
+      )}>
       <Card>
         <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
           <div>
@@ -177,7 +185,7 @@ export function AccountManager({ portal, viewer, onSessionExpired }: {
                   <SortableHead label="Tài khoản" field="username" sort={sort} onSort={changeSort} />
                   <TableHead>Nhân viên</TableHead>
                   <SortableHead label="Trạng thái" field="status" sort={sort} onSort={changeSort} />
-                  <SortableHead label="Đăng nhập gần nhất" field="lastLoginAt" sort={sort} onSort={changeSort} />
+                  {!compact && <SortableHead label="Đăng nhập gần nhất" field="lastLoginAt" sort={sort} onSort={changeSort} />}
                   <TableHead className="text-right">Thao tác</TableHead>
                 </TableRow>
               </TableHeader>
@@ -185,7 +193,7 @@ export function AccountManager({ portal, viewer, onSessionExpired }: {
                 {loading &&
                   Array.from({ length: 5 }).map((_, index) => (
                     <TableRow key={index}>
-                      {Array.from({ length: 5 }).map((__, cell) => (
+                      {Array.from({ length: columnCount }).map((__, cell) => (
                         <TableCell key={cell}><Skeleton className="h-4 w-full" /></TableCell>
                       ))}
                     </TableRow>
@@ -193,14 +201,14 @@ export function AccountManager({ portal, viewer, onSessionExpired }: {
 
                 {!loading && data?.content.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={5} className="h-24 text-center text-muted-foreground">
+                    <TableCell colSpan={columnCount} className="h-24 text-center text-muted-foreground">
                       {filters.keyword || filters.status || filters.roleCode || filters.deleted ? "Không có tài khoản phù hợp với bộ lọc." : "Chưa có tài khoản nào."}
                     </TableCell>
                   </TableRow>
                 )}
 
                 {!loading && data?.content.map((account) => (
-                  <TableRow key={account.id} className="cursor-pointer" onClick={() => setViewing(account)}>
+                  <TableRow key={account.id} className={selectableRowClass(account.id === viewing?.id)} onClick={() => setViewing(account)}>
                     <TableCell>
                       <span className="font-medium">{account.username}</span>
                       {account.id === viewer.accountId && <span className="ml-1.5 text-xs text-muted-foreground">(bạn)</span>}
@@ -224,7 +232,7 @@ export function AccountManager({ portal, viewer, onSessionExpired }: {
                         </span>
                       )}
                     </TableCell>
-                    <TableCell className="text-sm">{formatDateTime(account.lastLoginAt)}</TableCell>
+                    {!compact && <TableCell className="text-sm">{formatDateTime(account.lastLoginAt)}</TableCell>}
                     <RowActionsCell label={account.username}>
                       <RowActionLink icon={Eye} href={`${PORTAL_CONFIG[portal].pagePrefix}/accounts/${account.id}`}>
                         Xem chi tiết
@@ -256,6 +264,7 @@ export function AccountManager({ portal, viewer, onSessionExpired }: {
           )}
         </CardContent>
       </Card>
+      </MasterDetail>
 
       {pending && (
         <AccountActionDialog
@@ -277,10 +286,6 @@ export function AccountManager({ portal, viewer, onSessionExpired }: {
           onRevoked={reload}
           onSessionExpired={onSessionExpired}
         />
-      )}
-
-      {viewing && (
-        <AccountDetailDialog portal={portal} account={viewing} onClose={() => setViewing(null)} onSessionExpired={onSessionExpired} />
       )}
     </>
   )

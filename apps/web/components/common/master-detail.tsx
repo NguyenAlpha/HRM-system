@@ -30,7 +30,7 @@ export function DetailPanel({ title, description, leading, badges, footer, onClo
   children: ReactNode
 }) {
   return (
-    <section aria-label="Chi tiết" className="flex max-h-[calc(100vh-2rem)] flex-col rounded-xl border bg-card">
+    <section aria-label="Chi tiết" className="flex max-h-[calc(100vh-8rem)] flex-col rounded-xl border bg-card">
       <header className="flex items-start gap-3 border-b p-4">
         {leading}
         <div className="min-w-0 flex-1">
