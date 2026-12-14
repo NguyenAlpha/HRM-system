@@ -4,10 +4,10 @@ import { useEffect, useState } from "react"
 import { AlertTriangle, Banknote, CalendarDays, RefreshCw, UsersRound } from "lucide-react"
 
 import { ALL_OPTION, FilterSelect } from "@/components/common/list-filters"
-import { DistributionChart } from "@/components/report/distribution-chart"
+import { CategoryBarChart, ReportSplitCard } from "@/components/report/report-shared"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { money, today } from "@/components/workforce/workforce-shared"
@@ -22,6 +22,7 @@ import {
 import {
   getHrWorkforceReport,
   getPayrollSalaryReport,
+  type DistributionItem,
   type HrWorkforceReport,
   type PayrollSalaryReport,
   type ReportFilters,
@@ -188,43 +189,20 @@ export function WorkforceReportDashboard({
         )}
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
-        {canReadHr && (
-          <Card>
-            <CardHeader>
-              <CardTitle>Trình độ học vấn</CardTitle>
-              <CardDescription>Phân bố trình độ cao nhất được cập nhật trong hồ sơ nhân sự.</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <DistributionChart items={hrReport?.educationDistribution ?? []} />
-            </CardContent>
-          </Card>
-        )}
+      {canReadHr && (
+        <DistributionSection title="Trình độ học vấn" items={hrReport?.educationDistribution ?? []}
+          description="Phân bố trình độ cao nhất được cập nhật trong hồ sơ nhân sự." />
+      )}
 
-        {canReadPayroll && (
-          <Card>
-            <CardHeader>
-              <CardTitle>Mức lương cơ bản</CardTitle>
-              <CardDescription>Phân bố mức lương cơ bản đang có hiệu lực, đơn vị VND/tháng.</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <DistributionChart items={salaryReport?.salaryDistribution ?? []} />
-            </CardContent>
-          </Card>
-        )}
+      {canReadPayroll && (
+        <DistributionSection title="Mức lương cơ bản" items={salaryReport?.salaryDistribution ?? []}
+          description="Phân bố mức lương cơ bản đang có hiệu lực, đơn vị VND/tháng." />
+      )}
 
-        {canReadHr && (
-          <Card>
-            <CardHeader>
-              <CardTitle>Thâm niên</CardTitle>
-              <CardDescription>Thời gian làm việc tính từ ngày bắt đầu thâm niên đến ngày thống kê.</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <DistributionChart items={hrReport?.seniorityDistribution ?? []} />
-            </CardContent>
-          </Card>
-        )}
-      </div>
+      {canReadHr && (
+        <DistributionSection title="Thâm niên" items={hrReport?.seniorityDistribution ?? []}
+          description="Thời gian làm việc tính từ ngày bắt đầu thâm niên đến ngày thống kê." />
+      )}
 
       {((hrReport?.missingEducation ?? 0) > 0 || (salaryReport?.missingBasicSalary ?? 0) > 0) && (
         <Alert>
@@ -249,5 +227,50 @@ function SummaryCard({ icon, label, value }: { icon: React.ReactNode; label: str
       </div>
       <strong className="mt-1 block truncate text-2xl font-semibold tracking-tight tabular-nums">{value}</strong>
     </div>
+  )
+}
+
+/** One distribution as a table of groups (count and share) beside a bar chart of the counts. */
+function DistributionSection({ title, description, items }: { title: string; description: string; items: DistributionItem[] }) {
+  const total = items.reduce((sum, item) => sum + item.count, 0)
+  return (
+    <ReportSplitCard
+      title={title}
+      description={description}
+      table={(
+        <div className="rounded-xl border">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Nhóm</TableHead>
+                <TableHead className="text-right">Số người</TableHead>
+                <TableHead className="text-right">Tỷ lệ</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {items.map((item) => (
+                <TableRow key={item.key}>
+                  <TableCell>{item.label}</TableCell>
+                  <TableCell className="text-right tabular-nums">{item.count.toLocaleString("vi-VN")}</TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {Number(item.percentage).toLocaleString("vi-VN", { maximumFractionDigits: 2 })}%
+                  </TableCell>
+                </TableRow>
+              ))}
+              <TableRow className="bg-muted/40 font-semibold hover:bg-muted/40">
+                <TableCell>Tổng</TableCell>
+                <TableCell className="text-right tabular-nums">{total.toLocaleString("vi-VN")}</TableCell>
+                <TableCell className="text-right tabular-nums">{total > 0 ? "100%" : "—"}</TableCell>
+              </TableRow>
+            </TableBody>
+          </Table>
+        </div>
+      )}
+      chart={(
+        <CategoryBarChart horizontal label={`Số người theo ${title.toLowerCase()}`}
+          format={(value) => Math.round(value).toLocaleString("vi-VN")}
+          items={items.map((item) => ({ name: item.label, value: item.count }))} />
+      )}
+    />
   )
 }
