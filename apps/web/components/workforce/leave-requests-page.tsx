@@ -1,10 +1,11 @@
 "use client"
 
 import { useEffect, useState, type ReactNode } from "react"
-import { Ban, Check, FilePlus2, Loader2, Send, X } from "lucide-react"
+import { Ban, Check, FilePlus2, Loader2, Send, X, type LucideIcon } from "lucide-react"
 
 import { ErrorAlert, Pagination } from "@/components/common/list-controls"
 import { ALL_OPTION, FilterSelect, ListToolbar, useDebouncedValue } from "@/components/common/list-filters"
+import { DetailField, DetailPanel, DetailSection, MasterDetail, selectableRowClass } from "@/components/common/master-detail"
 import { RowActionItem, RowActionsCell } from "@/components/common/row-actions"
 import { hours } from "@/components/payroll/payroll-shared"
 import { PageHeader } from "@/components/portal/page-header"
@@ -104,6 +105,8 @@ export function LeaveRequestsPage({ openCreate = false, initialTab }: { openCrea
   const [selectedTab, setTab] = useState<Tab>(initialTab ?? (canReadOwn ? "mine" : "all"))
   const [creating, setCreating] = useState(canCreate && openCreate)
   const [review, setReview] = useState<Review | null>(null)
+  // The row whose detail panel is open. It closes on another tab or after any change, as the row may be stale.
+  const [selected, setSelected] = useState<{ leave: LeaveRequest; tab: Tab; revision: number } | null>(null)
 
   // Approval follows the reporting line, not a permission: only the approver fixed on submit reviews.
   useEffect(() => {
@@ -115,16 +118,19 @@ export function LeaveRequestsPage({ openCreate = false, initialTab }: { openCrea
   }, [revision])
 
   const isApprover = (leave: LeaveRequest) => !!self && leave.approverEmployeeId === self.id
+  const showApprovals = (pending?.length ?? 0) > 0
+  // Once the last pending request is decided its tab disappears; fall back to the default tab.
+  const tab = selectedTab === "approvals" && !showApprovals ? (canReadOwn ? "mine" : "all") : selectedTab
+  const openLeave = selected && selected.tab === tab && selected.revision === revision ? selected.leave : null
   const actions: LeaveActions = {
     busy,
     isApprover,
     selfId: self?.id,
     run,
     onReview: setReview,
+    selectedId: openLeave?.id,
+    onSelect: (leave) => setSelected({ leave, tab, revision }),
   }
-  const showApprovals = (pending?.length ?? 0) > 0
-  // Once the last pending request is decided its tab disappears; fall back to the default tab.
-  const tab = selectedTab === "approvals" && !showApprovals ? (canReadOwn ? "mine" : "all") : selectedTab
 
   return (
     <>
@@ -149,6 +155,10 @@ export function LeaveRequestsPage({ openCreate = false, initialTab }: { openCrea
           </Tabs>
         )}
 
+        <MasterDetail detail={openLeave && (
+          <LeaveDetailPanel key={openLeave.id} leave={openLeave} actions={actions} onClose={() => setSelected(null)} />
+        )}>
+        <div className="grid gap-4">
         {tab === "mine" && canReadOwn && self && <MyLeaves employeeId={self.id} revision={revision} actions={actions} />}
         {tab === "approvals" && showApprovals && pending && (
           <Card>
@@ -162,6 +172,8 @@ export function LeaveRequestsPage({ openCreate = false, initialTab }: { openCrea
           </Card>
         )}
         {tab === "all" && canReadAll && <AllLeaves revision={revision} actions={actions} />}
+        </div>
+        </MasterDetail>
       </div>
 
       {creating && (
@@ -185,6 +197,31 @@ type LeaveActions = {
   selfId: number | undefined
   run: Run
   onReview: (review: Review) => void
+  /** The request shown in the detail panel, highlighted in the table. */
+  selectedId: number | undefined
+  onSelect: (leave: LeaveRequest) => void
+}
+
+type LeaveAction = { key: string; label: string; icon: LucideIcon; destructive?: boolean; onClick: () => void }
+
+/** What can be done with a request right now; the row menu and the detail panel both offer this list. */
+function leaveActionsFor(leave: LeaveRequest, { isApprover, selfId, run, onReview }: LeaveActions): LeaveAction[] {
+  const own = leave.employeeId === selfId
+  const open = leave.status === "DRAFT" || leave.status === "PENDING"
+  const reviewable = isApprover(leave) && leave.status === "PENDING"
+  const items: (LeaveAction | false)[] = [
+    leave.status === "DRAFT" && own && {
+      key: "submit", label: "Gửi duyệt", icon: Send,
+      onClick: () => void run("Đã gửi đơn", () => workforceApi(`leave-requests/${leave.id}/submit`, "POST")),
+    },
+    reviewable && { key: "approve", label: "Duyệt", icon: Check, onClick: () => onReview({ leave, approve: true }) },
+    reviewable && { key: "reject", label: "Từ chối", icon: X, destructive: true, onClick: () => onReview({ leave, approve: false }) },
+    open && own && {
+      key: "cancel", label: "Hủy đơn", icon: Ban, destructive: true,
+      onClick: () => void run("Đã hủy đơn", () => workforceApi(`leave-requests/${leave.id}/cancel`, "POST")),
+    },
+  ]
+  return items.filter((item): item is LeaveAction => item !== false)
 }
 
 function MyLeaves({ employeeId, revision, actions }: { employeeId: number; revision: number; actions: LeaveActions }) {
@@ -329,32 +366,14 @@ function LeaveTable({ leaves, showEmployee = false, emptyText, actions }: {
   emptyText: string
   actions: LeaveActions
 }) {
-  const { busy, isApprover, selfId, run, onReview } = actions
-  const columns = showEmployee ? 8 : 7
-  const menu = (leave: LeaveRequest): ReactNode[] => {
-    const own = leave.employeeId === selfId
-    const open = leave.status === "DRAFT" || leave.status === "PENDING"
-    return [
-      leave.status === "DRAFT" && own && (
-        <RowActionItem key="submit" icon={Send} disabled={busy}
-          onClick={() => void run("Đã gửi đơn", () => workforceApi(`leave-requests/${leave.id}/submit`, "POST"))}>
-          Gửi duyệt
-        </RowActionItem>
-      ),
-      isApprover(leave) && leave.status === "PENDING" && (
-        <RowActionItem key="approve" icon={Check} disabled={busy} onClick={() => onReview({ leave, approve: true })}>Duyệt</RowActionItem>
-      ),
-      isApprover(leave) && leave.status === "PENDING" && (
-        <RowActionItem key="reject" icon={X} destructive disabled={busy} onClick={() => onReview({ leave, approve: false })}>Từ chối</RowActionItem>
-      ),
-      open && own && (
-        <RowActionItem key="cancel" icon={Ban} destructive disabled={busy}
-          onClick={() => void run("Đã hủy đơn", () => workforceApi(`leave-requests/${leave.id}/cancel`, "POST"))}>
-          Hủy đơn
-        </RowActionItem>
-      ),
-    ]
-  }
+  // While the detail panel is open the list is narrower, so type, duration and approver (all in the panel) are hidden.
+  const compact = actions.selectedId !== undefined
+  const columns = (showEmployee ? 8 : 7) - (compact ? 3 : 0)
+  const menu = (leave: LeaveRequest): ReactNode[] => leaveActionsFor(leave, actions).map((action) => (
+    <RowActionItem key={action.key} icon={action.icon} destructive={action.destructive} disabled={actions.busy} onClick={action.onClick}>
+      {action.label}
+    </RowActionItem>
+  ))
 
   return (
     <div className="rounded-xl border">
@@ -363,20 +382,20 @@ function LeaveTable({ leaves, showEmployee = false, emptyText, actions }: {
           <TableRow>
             <TableHead>Đơn</TableHead>
             {showEmployee && <TableHead>Nhân viên</TableHead>}
-            <TableHead>Loại</TableHead>
+            {!compact && <TableHead>Loại</TableHead>}
             <TableHead>Thời gian</TableHead>
-            <TableHead className="text-right">Thời lượng</TableHead>
+            {!compact && <TableHead className="text-right">Thời lượng</TableHead>}
             <TableHead>Trạng thái</TableHead>
-            <TableHead>Người duyệt</TableHead>
+            {!compact && <TableHead>Người duyệt</TableHead>}
             <TableHead className="text-right">Thao tác</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {leaves.map((leave) => (
-            <TableRow key={leave.id}>
+            <TableRow key={leave.id} className={selectableRowClass(leave.id === actions.selectedId)} onClick={() => actions.onSelect(leave)}>
               <TableCell>
                 <span className="font-medium">#{leave.id}</span>
-                <span className="block max-w-56 truncate text-xs text-muted-foreground" title={leave.reason}>{leave.reason}</span>
+                <span className={`block truncate text-xs text-muted-foreground ${compact ? "max-w-40" : "max-w-56"}`} title={leave.reason}>{leave.reason}</span>
               </TableCell>
               {showEmployee && (
                 <TableCell>
@@ -384,17 +403,23 @@ function LeaveTable({ leaves, showEmployee = false, emptyText, actions }: {
                   <span className="block text-xs text-muted-foreground">{leave.employeeCode}</span>
                 </TableCell>
               )}
-              <TableCell>
-                {LEAVE_TYPE_LABELS[leave.leaveType]}
-                <span className="block text-xs text-muted-foreground">{LEAVE_SALARY_TREATMENT_LABELS[leave.salaryTreatment]}</span>
+              {!compact && (
+                <TableCell>
+                  {LEAVE_TYPE_LABELS[leave.leaveType]}
+                  <span className="block text-xs text-muted-foreground">{LEAVE_SALARY_TREATMENT_LABELS[leave.salaryTreatment]}</span>
+                </TableCell>
+              )}
+              <TableCell className="text-sm">
+                {compact
+                  ? <>{formatDateTime(leave.startAt)}<span className="block text-xs text-muted-foreground">→ {formatDateTime(leave.endAt)}</span></>
+                  : <>{formatDateTime(leave.startAt)} → {formatDateTime(leave.endAt)}</>}
               </TableCell>
-              <TableCell className="text-sm">{formatDateTime(leave.startAt)} → {formatDateTime(leave.endAt)}</TableCell>
-              <TableCell className="text-right tabular-nums">{hours(leave.requestedMinutes)}</TableCell>
+              {!compact && <TableCell className="text-right tabular-nums">{hours(leave.requestedMinutes)}</TableCell>}
               <TableCell>
                 <Badge variant={STATUS_TONE[leave.status]}>{LEAVE_STATUS_LABELS[leave.status]}</Badge>
                 {leave.reviewComment && <span className="block text-xs text-muted-foreground">{leave.reviewComment}</span>}
               </TableCell>
-              <TableCell className="text-sm">{leave.approverEmployeeName ?? "—"}</TableCell>
+              {!compact && <TableCell className="text-sm">{leave.approverEmployeeName ?? "—"}</TableCell>}
               <RowActionsCell label={`đơn #${leave.id}`}>{menu(leave)}</RowActionsCell>
             </TableRow>
           ))}
@@ -402,6 +427,55 @@ function LeaveTable({ leaves, showEmployee = false, emptyText, actions }: {
         </TableBody>
       </Table>
     </div>
+  )
+}
+
+/** The detail side of the leave list: the whole request, its review and the actions available on it. */
+function LeaveDetailPanel({ leave, actions, onClose }: { leave: LeaveRequest; actions: LeaveActions; onClose: () => void }) {
+  return (
+    <DetailPanel
+      title={`Đơn #${leave.id}`}
+      badges={<Badge variant={STATUS_TONE[leave.status]}>{LEAVE_STATUS_LABELS[leave.status]}</Badge>}
+      description={`Tạo lúc ${formatDateTime(leave.createdAt)}`}
+      onClose={onClose}
+      footer={leaveActionsFor(leave, actions).map((action) => (
+        <Button key={action.key} type="button" size="sm" variant={action.destructive ? "outline" : "default"}
+          disabled={actions.busy} onClick={action.onClick}>
+          <action.icon /> {action.label}
+        </Button>
+      ))}
+    >
+      <DetailSection title="Nhân viên">
+        <dl className="grid grid-cols-2 gap-3">
+          <DetailField label="Họ tên" value={leave.employeeName} />
+          <DetailField label="Mã nhân viên" value={leave.employeeCode} />
+        </dl>
+      </DetailSection>
+
+      <DetailSection title="Nghỉ">
+        <dl className="grid grid-cols-2 gap-3">
+          <DetailField label="Loại nghỉ" value={LEAVE_TYPE_LABELS[leave.leaveType]} />
+          <DetailField label="Tính lương" value={LEAVE_SALARY_TREATMENT_LABELS[leave.salaryTreatment]} />
+          <DetailField label="Từ" value={formatDateTime(leave.startAt)} />
+          <DetailField label="Đến" value={formatDateTime(leave.endAt)} />
+          <DetailField label="Thời lượng" value={hours(leave.requestedMinutes)} />
+          <DetailField label="Gửi duyệt lúc" value={formatDateTime(leave.submittedAt)} />
+        </dl>
+        <dl className="mt-3">
+          <DetailField label="Lý do" value={leave.reason} />
+        </dl>
+      </DetailSection>
+
+      <DetailSection title="Duyệt đơn">
+        <dl className="grid grid-cols-2 gap-3">
+          <DetailField label="Người duyệt" value={leave.approverEmployeeName} />
+          <DetailField label="Duyệt lúc" value={formatDateTime(leave.reviewedAt)} />
+        </dl>
+        <dl className="mt-3">
+          <DetailField label="Ý kiến" value={leave.reviewComment} />
+        </dl>
+      </DetailSection>
+    </DetailPanel>
   )
 }
 
