@@ -37,7 +37,7 @@ case $TARGET in
     shared-quiktech)
         # shellcheck disable=SC1091
         source .azure-shared-quiktech.env
-        RG="${RG:-rg-quicktech-pos}"
+        RG="${RG:-rg-quiktech-pos}"
         ;;
     standalone)
         # shellcheck disable=SC1091

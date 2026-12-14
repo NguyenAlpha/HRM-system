@@ -18,7 +18,7 @@ command -v az >/dev/null || PATH="/c/Program Files/Microsoft SDKs/Azure/CLI2/wbi
 cd "$(dirname "$0")/.."     # thư mục api
 
 # Hạ tầng dùng chung — tạo bởi script của quiktech-pos
-RG="${RG:-rg-quicktech-pos}"
+RG="${RG:-rg-quiktech-pos}"
 PLAN=quiktech-pos-plan
 DB_ADMIN=quiktechadmin
 QUIKTECH_ENV="${QUIKTECH_ENV:-../../../../products/quiktech-pos/api/.azure-demo.env}"
@@ -64,8 +64,8 @@ az postgres flexible-server show -n "$PG" -g "$RG" -o none 2>/dev/null \
     || { echo "Không thấy PostgreSQL $PG trong $RG — chạy script quiktech-pos trước." >&2; exit 1; }
 
 # azure.extensions là tham số chung của cả server và bị ghi đè cả danh sách: giữ UNACCENT cho quiktech-pos,
-# thêm BTREE_GIST cho các EXCLUDE constraint của HRM (migration V1). Script quiktech-pos hiện chỉ đặt UNACCENT —
-# chạy lại nó sẽ bỏ BTREE_GIST khỏi danh sách cho tới khi sửa script đó.
+# thêm BTREE_GIST cho các EXCLUDE constraint của HRM (migration V1). Script quiktech-pos (scripts/azure-deploy.sh)
+# cũng đặt đúng UNACCENT,BTREE_GIST — thêm/bớt extension thì phải sửa danh sách ở CẢ HAI script cho giống nhau.
 az postgres flexible-server parameter set -g "$RG" --server-name "$PG" \
     --name azure.extensions --value UNACCENT,BTREE_GIST -o none
 if ! az postgres flexible-server db show -g "$RG" --server-name "$PG" --name "$DB_NAME" -o none 2>/dev/null; then
