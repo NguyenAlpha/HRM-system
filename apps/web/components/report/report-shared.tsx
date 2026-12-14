@@ -1,9 +1,11 @@
 "use client"
 
+import type { ReactNode } from "react"
 import { ChevronLeft, ChevronRight, Download } from "lucide-react"
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts"
 
 import { Button } from "@/components/ui/button"
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart"
 import { MonthInput } from "@/components/common/month-input"
 
@@ -122,3 +124,95 @@ export function MonthlyColumnChart({ label, points, format }: {
 export const shortMoney = (value: number) => value >= 1e9
   ? `${(value / 1e9).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} tỷ`
   : `${Math.round(value / 1e6).toLocaleString("vi-VN")} tr`
+
+/**
+ * A report section with the figures as a table on the left and the same figures as a chart on the right.
+ * The split follows the card's own width (a container query); where it is narrow the chart goes under the table.
+ */
+export function ReportSplitCard({ title, description, action, table, chart }: {
+  title: string
+  description?: ReactNode
+  action?: ReactNode
+  table: ReactNode
+  chart: ReactNode
+}) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
+        {description && <CardDescription>{description}</CardDescription>}
+        {action && <CardAction>{action}</CardAction>}
+      </CardHeader>
+      <CardContent className="@container">
+        <div className="grid items-start gap-6 @3xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+          <div className="min-w-0">{table}</div>
+          <div className="min-w-0">{chart}</div>
+        </div>
+      </CardContent>
+    </Card>
+  )
+}
+
+/**
+ * One series over named categories (education levels, salary bands, units, employees) as bars in the
+ * single data colour, with a tooltip per bar. `horizontal` lays the bars sideways for long names.
+ * A single series needs no legend; `label` names it.
+ */
+export function CategoryBarChart({ label, items, format, horizontal = false, emptyLabel = "Chưa có dữ liệu phù hợp." }: {
+  label: string
+  items: { name: string; value: number }[]
+  format: (value: number) => string
+  horizontal?: boolean
+  emptyLabel?: string
+}) {
+  if (!items.some((item) => item.value > 0)) {
+    return <p className="rounded-lg bg-muted/50 px-4 py-8 text-center text-sm text-muted-foreground">{emptyLabel}</p>
+  }
+  const config = { value: { label, color: "var(--chart-1)" } } satisfies ChartConfig
+  const tooltip = (
+    <ChartTooltip
+      cursor={{ fill: "var(--muted)", opacity: 0.6 }}
+      content={(
+        <ChartTooltipContent
+          labelFormatter={(_, payload) => payload[0]?.payload.name ?? ""}
+          formatter={(value) => (
+            <div className="flex w-full items-center justify-between gap-4">
+              <span className="text-muted-foreground">{label}</span>
+              <span className="font-medium tabular-nums">{format(Number(value))}</span>
+            </div>
+          )}
+        />
+      )}
+    />
+  )
+
+  return (
+    <figure aria-label={label}>
+      {horizontal ? (
+        // Each bar gets a fixed row height, so ten names never squeeze together.
+        <ChartContainer config={config} className="aspect-auto w-full" style={{ height: Math.max(160, items.length * 36) }}>
+          <BarChart data={items} layout="vertical" margin={{ top: 0, right: 8, bottom: 0, left: 0 }}>
+            <CartesianGrid horizontal={false} />
+            <XAxis type="number" tickLine={false} axisLine={false} tickCount={3} tickFormatter={(value) => format(Number(value))} />
+            <YAxis type="category" dataKey="name" tickLine={false} axisLine={false} width={120}
+              tickFormatter={(name: string) => name.length > 18 ? `${name.slice(0, 17)}…` : name} />
+            {tooltip}
+            <Bar dataKey="value" fill="var(--color-value)" radius={[0, 4, 4, 0]} maxBarSize={20} />
+          </BarChart>
+        </ChartContainer>
+      ) : (
+        <ChartContainer config={config} className="aspect-auto h-60 w-full">
+          <BarChart data={items} margin={{ top: 4, right: 0, bottom: 0, left: 0 }}>
+            <CartesianGrid vertical={false} />
+            <XAxis dataKey="name" tickLine={false} axisLine={false} tickMargin={8} interval={0}
+              tickFormatter={(name: string) => name.length > 12 ? `${name.slice(0, 11)}…` : name} />
+            <YAxis tickLine={false} axisLine={false} width={48} tickCount={3} allowDecimals={false}
+              tickFormatter={(value) => format(Number(value))} />
+            {tooltip}
+            <Bar dataKey="value" fill="var(--color-value)" radius={[4, 4, 0, 0]} maxBarSize={32} />
+          </BarChart>
+        </ChartContainer>
+      )}
+    </figure>
+  )
+}

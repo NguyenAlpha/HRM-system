@@ -7,8 +7,16 @@ import { ErrorAlert } from "@/components/common/list-controls"
 import { PeriodStatusBadge } from "@/components/payroll/payroll-shared"
 import { PageHeader } from "@/components/portal/page-header"
 import { usePortalSession } from "@/components/portal/portal-shell"
-import { ExportButton, MonthlyColumnChart, StatTile, YearPicker, downloadCsv, shortMoney } from "@/components/report/report-shared"
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import {
+  CategoryBarChart,
+  ExportButton,
+  MonthlyColumnChart,
+  ReportSplitCard,
+  StatTile,
+  YearPicker,
+  downloadCsv,
+  shortMoney,
+} from "@/components/report/report-shared"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { EmptyRow, money, today, workforceApi } from "@/components/workforce/workforce-shared"
@@ -32,6 +40,17 @@ const COLUMNS: [string, (amounts: Amounts) => number][] = [
   ["BHTN", (amounts) => amounts.unemploymentInsurance],
   ["Thuế TNCN", (amounts) => amounts.personalIncomeTax],
   ["Khấu trừ khác", (amounts) => amounts.otherDeductions],
+  ["Thực nhận", (amounts) => amounts.netPay],
+]
+
+/**
+ * The columns shown next to a chart: the three insurances as one figure and no "other deductions", so the
+ * table fits half the card. The CSV exports keep every column of {@link COLUMNS}.
+ */
+const SPLIT_COLUMNS: [string, (amounts: Amounts) => number][] = [
+  ["Tổng thu nhập", (amounts) => amounts.grossPay],
+  ["Bảo hiểm", insurance],
+  ["Thuế TNCN", (amounts) => amounts.personalIncomeTax],
   ["Thực nhận", (amounts) => amounts.netPay],
 ]
 
@@ -89,27 +108,11 @@ export function PayrollReportPage() {
               <StatTile label="Thực nhận" value={money(data.total.netPay)} />
             </section>
 
-            <Card>
-              <CardHeader>
-                <CardTitle>Quỹ lương theo tháng</CardTitle>
-                <CardDescription>Tổng thu nhập trên phiếu lương của từng tháng; tháng chưa duyệt lương để trống.</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <MonthlyColumnChart label={`Tổng thu nhập theo tháng năm ${year}`} format={shortMoney}
-                  points={data.months.map((month) => ({
-                    month: month.month,
-                    value: month.amounts.payslipCount > 0 ? month.amounts.grossPay : null,
-                  }))} />
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader>
-                <CardTitle>Chi tiết theo tháng</CardTitle>
-                <CardDescription>Đơn vị tính: đồng. Bấm tháng để mở bảng lương của kỳ.</CardDescription>
-                <CardAction><ExportButton onClick={exportMonths} /></CardAction>
-              </CardHeader>
-              <CardContent>
+            <ReportSplitCard
+              title="Quỹ lương theo tháng"
+              description="Đơn vị tính: đồng. Bấm tháng để mở bảng lương của kỳ; tháng chưa duyệt lương để trống."
+              action={<ExportButton onClick={exportMonths} />}
+              table={(
                 <AmountsTable
                   firstColumn="Tháng"
                   rows={data.months.map((month) => ({
@@ -123,16 +126,21 @@ export function PayrollReportPage() {
                   total={data.total}
                   emptyText=""
                 />
-              </CardContent>
-            </Card>
+              )}
+              chart={(
+                <MonthlyColumnChart label={`Tổng thu nhập theo tháng năm ${year}`} format={shortMoney}
+                  points={data.months.map((month) => ({
+                    month: month.month,
+                    value: month.amounts.payslipCount > 0 ? month.amounts.grossPay : null,
+                  }))} />
+              )}
+            />
 
-            <Card>
-              <CardHeader>
-                <CardTitle>Theo đơn vị</CardTitle>
-                <CardDescription>Đơn vị ghi trên phiếu lương lúc tính; đơn vị có quỹ lương lớn nhất trước.</CardDescription>
-                <CardAction><ExportButton onClick={exportUnits} disabled={data.units.length === 0} /></CardAction>
-              </CardHeader>
-              <CardContent>
+            <ReportSplitCard
+              title="Theo đơn vị"
+              description="Đơn vị ghi trên phiếu lương lúc tính; đơn vị có quỹ lương lớn nhất trước."
+              action={<ExportButton onClick={exportUnits} disabled={data.units.length === 0} />}
+              table={(
                 <AmountsTable
                   firstColumn="Đơn vị"
                   rows={data.units.map((unit) => ({
@@ -146,8 +154,13 @@ export function PayrollReportPage() {
                   total={data.units.length > 0 ? data.total : null}
                   emptyText={`Chưa có phiếu lương đã duyệt nào trong năm ${year}.`}
                 />
-              </CardContent>
-            </Card>
+              )}
+              chart={(
+                <CategoryBarChart horizontal label={`Tổng thu nhập theo đơn vị năm ${year}`} format={shortMoney}
+                  emptyLabel={`Chưa có phiếu lương đã duyệt nào trong năm ${year}.`}
+                  items={data.units.map((unit) => ({ name: unit.organizationUnit, value: unit.amounts.grossPay }))} />
+              )}
+            />
           </>
         )}
       </div>
@@ -168,7 +181,7 @@ function AmountsTable({ firstColumn, rows, total, emptyText }: {
           <TableRow>
             <TableHead>{firstColumn}</TableHead>
             <TableHead className="text-right">Số phiếu</TableHead>
-            {COLUMNS.map(([label]) => <TableHead key={label} className="text-right">{label}</TableHead>)}
+            {SPLIT_COLUMNS.map(([label]) => <TableHead key={label} className="text-right">{label}</TableHead>)}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -179,19 +192,19 @@ function AmountsTable({ firstColumn, rows, total, emptyText }: {
                 <span className="mt-0.5 block">{row.hint}</span>
               </TableCell>
               <TableCell className="text-right tabular-nums">{row.amounts.payslipCount || "—"}</TableCell>
-              {COLUMNS.map(([label, pick]) => (
+              {SPLIT_COLUMNS.map(([label, pick]) => (
                 <TableCell key={label} className={`text-right tabular-nums ${label === "Thực nhận" ? "font-semibold" : ""}`}>
                   {row.amounts.payslipCount ? amount(pick(row.amounts)) : "—"}
                 </TableCell>
               ))}
             </TableRow>
           ))}
-          {rows.length === 0 && <EmptyRow colSpan={COLUMNS.length + 2}>{emptyText}</EmptyRow>}
+          {rows.length === 0 && <EmptyRow colSpan={SPLIT_COLUMNS.length + 2}>{emptyText}</EmptyRow>}
           {total && (
             <TableRow className="bg-muted/40 font-semibold hover:bg-muted/40">
               <TableCell>Cả năm</TableCell>
               <TableCell className="text-right tabular-nums">{total.payslipCount}</TableCell>
-              {COLUMNS.map(([label, pick]) => <TableCell key={label} className="text-right tabular-nums">{amount(pick(total))}</TableCell>)}
+              {SPLIT_COLUMNS.map(([label, pick]) => <TableCell key={label} className="text-right tabular-nums">{amount(pick(total))}</TableCell>)}
             </TableRow>
           )}
         </TableBody>
