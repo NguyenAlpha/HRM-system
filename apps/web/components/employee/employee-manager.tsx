@@ -11,7 +11,7 @@ import { EmployeeCancelEndDialog } from "@/components/employee/employee-cancel-e
 import { EmployeeConfirmDialog } from "@/components/employee/employee-confirm-dialog"
 import { EmployeeCreateDialog } from "@/components/employee/employee-create-dialog"
 import { EmployeeDeleteDialog } from "@/components/employee/employee-delete-dialog"
-import { EmployeeDetailDialog } from "@/components/employee/employee-detail-dialog"
+import { EmployeeDetailPanel } from "@/components/employee/employee-detail-panel"
 import { EmployeeEditDialog } from "@/components/employee/employee-edit-dialog"
 import { EmployeeEmploymentEndDialog } from "@/components/employee/employee-employment-end-dialog"
 import { EmployeeProvisionDialog } from "@/components/employee/employee-provision-dialog"
@@ -25,6 +25,7 @@ import {
   type SortState,
 } from "@/components/common/list-filters"
 import { Pagination, ErrorAlert } from "@/components/common/list-controls"
+import { MasterDetail, selectableRowClass } from "@/components/common/master-detail"
 import { RowActionItem, RowActionLink, RowActionsCell } from "@/components/common/row-actions"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -118,6 +119,9 @@ export function EmployeeManager({ portal, capabilities, onSessionExpired }: {
   const [unitOptions, setUnitOptions] = useState<{ value: string; label: string }[]>([])
   const [positionOptions, setPositionOptions] = useState<{ value: string; label: string }[]>([])
   const keyword = useDebouncedValue(filters.keyword)
+  // While the detail panel is open the list is narrower, so location and position (also in the panel) are hidden.
+  const compact = selectedId !== null
+  const columnCount = compact ? 4 : 6
 
   // Unit and position filters need organization.read; without it those two filters are not shown.
   useEffect(() => {
@@ -183,6 +187,19 @@ export function EmployeeManager({ portal, capabilities, onSessionExpired }: {
   return (
     <>
       {/* No card around the list: the page header already names it, so the toolbar and table sit directly on the page. */}
+      <MasterDetail detail={selectedId !== null && (
+        <EmployeeDetailPanel
+          key={`${selectedId}-${sheetRevision}`}
+          portal={portal}
+          employeeId={selectedId}
+          canUpdate={canUpdate}
+          canProvisionAccount={canProvisionAccount}
+          onClose={() => setSelectedId(null)}
+          onEdit={openEdit}
+          onProvision={setProvisioning}
+          onSessionExpired={onSessionExpired}
+        />
+      )}>
       <div className="grid gap-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-muted-foreground">
@@ -251,8 +268,8 @@ export function EmployeeManager({ portal, capabilities, onSessionExpired }: {
                 <TableRow>
                   <SortableHead label="Nhân sự" field="fullName" sort={sort} onSort={changeSort} />
                   <TableHead>Đơn vị</TableHead>
-                  <TableHead>Địa điểm</TableHead>
-                  <TableHead>Vị trí công việc</TableHead>
+                  {!compact && <TableHead>Địa điểm</TableHead>}
+                  {!compact && <TableHead>Vị trí công việc</TableHead>}
                   <TableHead>Tài khoản</TableHead>
                   <TableHead className="text-right">Thao tác</TableHead>
                 </TableRow>
@@ -261,7 +278,7 @@ export function EmployeeManager({ portal, capabilities, onSessionExpired }: {
                 {loading &&
                   Array.from({ length: 6 }).map((_, index) => (
                     <TableRow key={index}>
-                      {Array.from({ length: 6 }).map((__, cell) => (
+                      {Array.from({ length: columnCount }).map((__, cell) => (
                         <TableCell key={cell}><Skeleton className="h-4 w-full" /></TableCell>
                       ))}
                     </TableRow>
@@ -270,7 +287,7 @@ export function EmployeeManager({ portal, capabilities, onSessionExpired }: {
                 {!loading && data?.content.map((employee) => (
                   <TableRow
                     key={employee.id}
-                    className={canReadDetail ? "cursor-pointer" : undefined}
+                    className={canReadDetail ? selectableRowClass(employee.id === selectedId) : undefined}
                     onClick={() => { if (canReadDetail) setSelectedId(employee.id) }}
                   >
                     <TableCell>
@@ -285,12 +302,16 @@ export function EmployeeManager({ portal, capabilities, onSessionExpired }: {
                     <TableCell className="text-sm">
                       {employee.currentAssignment?.organizationUnitName ?? "—"}
                     </TableCell>
-                    <TableCell className="text-sm">
-                      {employee.currentAssignment?.workLocationName ?? "—"}
-                    </TableCell>
-                    <TableCell className="text-sm">
-                      {employee.currentAssignment?.positionTitle ?? "—"}
-                    </TableCell>
+                    {!compact && (
+                      <TableCell className="text-sm">
+                        {employee.currentAssignment?.workLocationName ?? "—"}
+                      </TableCell>
+                    )}
+                    {!compact && (
+                      <TableCell className="text-sm">
+                        {employee.currentAssignment?.positionTitle ?? "—"}
+                      </TableCell>
+                    )}
                     <TableCell onClick={(event) => event.stopPropagation()}>
                       {employee.account ? (
                         <div>
@@ -358,7 +379,7 @@ export function EmployeeManager({ portal, capabilities, onSessionExpired }: {
 
                 {!loading && data?.content.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={6} className="h-24 text-center text-muted-foreground">
+                    <TableCell colSpan={columnCount} className="h-24 text-center text-muted-foreground">
                       {filters.keyword || filters.employmentStatus || filters.organizationUnitId || filters.positionId
                         ? "Không có nhân sự phù hợp với bộ lọc."
                         : "Chưa có nhân sự nào trong phạm vi của bạn."}
@@ -373,20 +394,7 @@ export function EmployeeManager({ portal, capabilities, onSessionExpired }: {
             onChange={setPage} />
         </div>
       </div>
-
-      {selectedId !== null && (
-        <EmployeeDetailDialog
-          key={`${selectedId}-${sheetRevision}`}
-          portal={portal}
-          employeeId={selectedId}
-          canUpdate={canUpdate}
-          canProvisionAccount={canProvisionAccount}
-          onClose={() => setSelectedId(null)}
-          onEdit={openEdit}
-          onProvision={setProvisioning}
-          onSessionExpired={onSessionExpired}
-        />
-      )}
+      </MasterDetail>
 
       {editing && (
         <EmployeeEditDialog
