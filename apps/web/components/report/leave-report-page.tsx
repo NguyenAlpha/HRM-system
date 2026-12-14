@@ -7,7 +7,7 @@ import { ErrorAlert } from "@/components/common/list-controls"
 import { ALL_OPTION, FilterSelect, ListToolbar, useDebouncedValue } from "@/components/common/list-filters"
 import { PageHeader } from "@/components/portal/page-header"
 import { usePortalSession } from "@/components/portal/portal-shell"
-import { ExportButton, StatTile, YearPicker, downloadCsv } from "@/components/report/report-shared"
+import { CategoryBarChart, ExportButton, ReportSplitCard, StatTile, YearPicker, downloadCsv } from "@/components/report/report-shared"
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -62,6 +62,11 @@ export function LeaveReportPage() {
   const used = sum((row) => row.balance.usedMinutes)
   const pending = sum((row) => row.balance.pendingMinutes)
   const remaining = sum((row) => row.balance.remainingMinutes)
+  // The ten who used the most leave, for the table and chart above the full list.
+  const topUsers = [...(rows ?? [])]
+    .filter((row) => row.balance.usedMinutes > 0)
+    .sort((left, right) => inDays(right, right.balance.usedMinutes) - inDays(left, left.balance.usedMinutes))
+    .slice(0, 10)
 
   function exportRows() {
     if (!rows) return
@@ -89,6 +94,44 @@ export function LeaveReportPage() {
               <StatTile label="Đang chờ duyệt" value={`${days(pending)} ngày`} />
               <StatTile label="Còn lại" value={`${days(remaining)} ngày`} hint="Không chuyển sang năm sau" />
             </section>
+
+            <ReportSplitCard
+              title={`Dùng phép nhiều nhất năm ${year}`}
+              description="10 nhân viên đã dùng nhiều ngày phép năm nhất, theo bộ lọc bên dưới."
+              table={(
+                <div className="rounded-xl border">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Nhân viên</TableHead>
+                        <TableHead className="text-right">Được cấp</TableHead>
+                        <TableHead className="text-right">Đã dùng</TableHead>
+                        <TableHead className="text-right">Còn lại</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {topUsers.map((row) => (
+                        <TableRow key={row.balance.employeeId}>
+                          <TableCell>
+                            <span className="font-medium">{row.employeeName}</span>
+                            <span className="block text-xs text-muted-foreground">{row.employeeCode}</span>
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums">{days(inDays(row, row.balance.grantedMinutes))}</TableCell>
+                          <TableCell className="text-right font-semibold tabular-nums">{days(inDays(row, row.balance.usedMinutes))}</TableCell>
+                          <TableCell className="text-right tabular-nums">{days(inDays(row, row.balance.remainingMinutes))}</TableCell>
+                        </TableRow>
+                      ))}
+                      {topUsers.length === 0 && <EmptyRow colSpan={4}>Chưa ai dùng phép năm {year}.</EmptyRow>}
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
+              chart={(
+                <CategoryBarChart horizontal label={`Ngày phép đã dùng năm ${year}`} emptyLabel={`Chưa ai dùng phép năm ${year}.`}
+                  format={(value) => days(value)}
+                  items={topUsers.map((row) => ({ name: row.employeeName, value: inDays(row, row.balance.usedMinutes) }))} />
+              )}
+            />
 
             <Card>
               <CardHeader>
