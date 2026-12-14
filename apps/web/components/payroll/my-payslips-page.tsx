@@ -4,11 +4,12 @@ import { useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Calculator, CalendarCheck, Eye, FileSpreadsheet, Printer } from "lucide-react"
 
+import { MasterDetail, selectableRowClass } from "@/components/common/master-detail"
 import { ActionsMenu, RowActionItem, RowActionsCell } from "@/components/common/row-actions"
 import {
   CompanyPrintHeader,
   MY_PAYSLIPS_KEY,
-  PayslipDialog,
+  PayslipPanel,
   hours,
   payslipDeductions,
   payslipInsurance,
@@ -82,6 +83,17 @@ export function MyPayslipsPage() {
 
         {canRead && latestQuery.isPending && <Skeleton className="h-40 w-full rounded-xl" />}
 
+        <MasterDetail detail={selected && (
+          <PayslipPanel key={selected.id} payslip={selected} onClose={() => setSelected(null)} actions={(
+            <>
+              <Button type="button" variant="outline" size="sm" onClick={() => setExplaining(selected)}><Calculator /> Cách tính lương</Button>
+              {canReadAttendance && (
+                <Button type="button" variant="outline" size="sm" onClick={() => setAttendanceOf(selected)}><CalendarCheck /> Chấm công</Button>
+              )}
+            </>
+          )} />
+        )}>
+        <div className="grid gap-6">
         {latest && (
           <Card className="border-primary/40">
             <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
@@ -116,11 +128,6 @@ export function MyPayslipsPage() {
           </Card>
         )}
 
-        {latest && year !== undefined && (
-          <YearlyPayrollCard employeeId={latest.employeeId} year={year} maxYear={latest.periodYear} payslips={payslips}
-            onYearChange={setPickedYear} printable={!selected} />
-        )}
-
         {canRead && latest !== undefined && (
           <Card>
             <CardHeader>
@@ -142,7 +149,7 @@ export function MyPayslipsPage() {
                   </TableHeader>
                   <TableBody>
                     {payslips?.map((slip) => (
-                      <TableRow key={slip.id} className="cursor-pointer" onClick={() => setSelected(slip)}>
+                      <TableRow key={slip.id} className={selectableRowClass(slip.id === selected?.id)} onClick={() => setSelected(slip)}>
                         <TableCell className="font-medium">{periodLabel(slip.periodYear, slip.periodMonth)}</TableCell>
                         <TableCell className="text-right">{hours(slip.payableWorkMinutes)}</TableCell>
                         <TableCell className="text-right tabular-nums">{money(slip.grossPay)}</TableCell>
@@ -168,9 +175,15 @@ export function MyPayslipsPage() {
             </CardContent>
           </Card>
         )}
+        </div>
+        </MasterDetail>
+
+        {latest && year !== undefined && (
+          <YearlyPayrollCard employeeId={latest.employeeId} year={year} maxYear={latest.periodYear} payslips={payslips}
+            onYearChange={setPickedYear} printable={!selected} />
+        )}
       </div>
 
-      {selected && <PayslipDialog payslip={selected} onClose={() => setSelected(null)} />}
       {explaining && <PayslipCalculationDialog payslip={explaining} onClose={() => setExplaining(null)} />}
       {attendanceOf && (
         <PayslipAttendanceDialog payslip={attendanceOf} permissions={permissions} onClose={() => setAttendanceOf(null)} />

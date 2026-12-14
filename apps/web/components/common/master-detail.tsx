@@ -20,17 +20,19 @@ export function MasterDetail({ detail, children }: { detail: ReactNode; children
 }
 
 /** The detail side of {@link MasterDetail}: a header with a close button, a scrolling body and an action footer. */
-export function DetailPanel({ title, description, leading, badges, footer, onClose, children }: {
+export function DetailPanel({ title, description, leading, badges, footer, className, onClose, children }: {
   title: ReactNode
   description?: ReactNode
   leading?: ReactNode
   badges?: ReactNode
   footer?: ReactNode
+  /** Extra classes on the panel, e.g. `print-area` for a panel printed on its own. */
+  className?: string
   onClose: () => void
   children: ReactNode
 }) {
   return (
-    <section aria-label="Chi tiết" className="flex max-h-[calc(100vh-8rem)] flex-col rounded-xl border bg-card">
+    <section aria-label="Chi tiết" className={cn("flex max-h-[calc(100vh-8rem)] flex-col rounded-xl border bg-card", className)}>
       <header className="flex items-start gap-3 border-b p-4">
         {leading}
         <div className="min-w-0 flex-1">
@@ -40,13 +42,14 @@ export function DetailPanel({ title, description, leading, badges, footer, onClo
           </div>
           {description && <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>}
         </div>
-        <Button type="button" variant="ghost" size="icon-sm" aria-label="Đóng chi tiết" onClick={onClose}>
+        <Button type="button" variant="ghost" size="icon-sm" className="print:hidden" aria-label="Đóng chi tiết" onClick={onClose}>
           <X />
         </Button>
       </header>
-      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">{children}</div>
-      {/* toArray drops the false/null left by conditional actions, so an empty list shows no footer. */}
-      {Children.toArray(footer).length > 0 && <footer className="flex flex-wrap justify-end gap-2 border-t p-3">{footer}</footer>}
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4 print:overflow-visible">{children}</div>
+      {/* toArray drops the false/null left by conditional actions, so an empty list shows no footer.
+          The text size is a small button's: globals.css makes buttons inherit it, so the footer sets it. */}
+      {Children.toArray(footer).length > 0 && <footer className="flex flex-wrap justify-end gap-2 border-t p-3 text-[0.8rem] print:hidden">{footer}</footer>}
     </section>
   )
 }
