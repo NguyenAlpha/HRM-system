@@ -8,13 +8,16 @@ import { Button } from "@/components/ui/button"
 
 /**
  * Main–sub form: the list on the left and, once a row is picked, its detail panel on the right.
- * On narrow screens the panel stacks above the list so it shows without scrolling past the rows.
+ * The split follows the space this block gets (a container query), not the window: where it is narrow
+ * (a small screen, or inside a dialog) the panel stacks above the list so it shows without scrolling.
  */
 export function MasterDetail({ detail, children }: { detail: ReactNode; children: ReactNode }) {
   return (
-    <div className={cn("grid items-start gap-4", detail && "xl:grid-cols-[minmax(0,1fr)_minmax(380px,440px)]")}>
-      <div className="min-w-0">{children}</div>
-      {detail && <div className="order-first min-w-0 xl:sticky xl:top-4 xl:order-none">{detail}</div>}
+    <div className="@container">
+      <div className={cn("grid items-start gap-4", detail && "@4xl:grid-cols-[minmax(0,1fr)_minmax(360px,420px)]")}>
+        <div className="min-w-0">{children}</div>
+        {detail && <div className="order-first min-w-0 @4xl:sticky @4xl:top-4 @4xl:order-none">{detail}</div>}
+      </div>
     </div>
   )
 }

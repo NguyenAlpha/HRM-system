@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react"
 import { CalendarDays, CalendarPlus, Clock, List, Loader2, LogIn, UserX, Zap, type LucideIcon } from "lucide-react"
 
+import { DetailPanel, MasterDetail, selectableRowClass } from "@/components/common/master-detail"
 import { RowActionItem, RowActionsCell } from "@/components/common/row-actions"
 import { usePortalSession } from "@/components/portal/portal-shell"
 import { Badge } from "@/components/ui/badge"
@@ -136,7 +137,8 @@ export function AttendanceSection({ employeeId, permissions, month }: WorkforceC
   const [revision, setRevision] = useState(0)
   // Everyone starts on the calendar; HR switches to the list, whose rows carry the actions.
   const [view, setView] = useState<"calendar" | "list">("calendar")
-  const [selected, setSelected] = useState<Day | null>(null)
+  // The date open in the detail panel; its day is rebuilt from the loaded month, so the panel shows fresh figures after a change.
+  const [selectedDate, setSelectedDate] = useState<string | null>(null)
   const [absent, setAbsent] = useState<AttendanceRecord | null>(null)
   // A record to fix, or {} to enter a day that has no record yet (a Sunday or holiday worked).
   const [punching, setPunching] = useState<{ record?: AttendanceRecord } | null>(null)
@@ -170,6 +172,7 @@ export function AttendanceSection({ employeeId, permissions, month }: WorkforceC
       holiday: holidays.find((holiday) => holiday.holidayDate === date),
     }
   })
+  const selected = days.find((day) => day.date === selectedDate) ?? null
   const actions: DayActions = {
     busy,
     onPunch: canManage ? (record) => setPunching({ record }) : undefined,
@@ -178,6 +181,9 @@ export function AttendanceSection({ employeeId, permissions, month }: WorkforceC
 
   return (
     <div className="grid gap-6">
+      <MasterDetail detail={selected && (
+        <DayPanel key={selected.date} day={selected} actions={actions} onClose={() => setSelectedDate(null)} />
+      )}>
       <Card>
         <CardHeader>
           <CardTitle>Bảng công tháng {month.slice(5, 7)}/{month.slice(0, 4)}</CardTitle>
@@ -210,16 +216,14 @@ export function AttendanceSection({ employeeId, permissions, month }: WorkforceC
           <SectionError error={error} />
           {employeeId > 0 && rows && <MonthSummary days={days} />}
           {view === "calendar"
-            ? <CalendarView days={days} onSelect={setSelected} />
-            : <ListView days={days} actions={actions}
+            ? <CalendarView days={days} selectedDate={selectedDate} onSelect={(day) => setSelectedDate(day.date)} />
+            : <ListView days={days} actions={actions} selectedDate={selectedDate} onSelect={(day) => setSelectedDate(day.date)}
                 emptyText="Chưa có dữ liệu công trong tháng." />}
           <Legend />
         </CardContent>
       </Card>
+      </MasterDetail>
 
-      {selected && (
-        <DayDialog day={selected} actions={actions} onClose={() => setSelected(null)} />
-      )}
       {punching && (
         <PunchDialog employeeId={employeeId} record={punching.record} month={month} busy={busy} onClose={() => setPunching(null)}
           onSubmit={(body) => run("Đã ghi giờ vào/ra", () => workforceApi("attendance/punches", "POST", body))} />
@@ -292,7 +296,7 @@ function MonthSummary({ days }: { days: Day[] }) {
   )
 }
 
-function CalendarView({ days, onSelect }: { days: Day[]; onSelect: (day: Day) => void }) {
+function CalendarView({ days, selectedDate, onSelect }: { days: Day[]; selectedDate: string | null; onSelect: (day: Day) => void }) {
   // Weeks start on Monday; blank cells pad the first week.
   const leading = (weekday(days[0].date) + 6) % 7
 
@@ -310,7 +314,7 @@ function CalendarView({ days, onSelect }: { days: Day[]; onSelect: (day: Day) =>
           <button key={day.date} type="button" disabled={!record && !holiday} onClick={() => onSelect(day)}
             aria-label={`Ngày ${formatDate(day.date)}`}
             className={`flex min-h-20 flex-col items-start gap-0.5 rounded-lg border p-1.5 text-left transition-colors enabled:hover:ring-2 enabled:hover:ring-ring/40 ${
-              tone ? DAY_TONES[tone].cell : sunday ? "bg-muted/50" : ""}`}>
+              tone ? DAY_TONES[tone].cell : sunday ? "bg-muted/50" : ""} ${day.date === selectedDate ? "ring-2 ring-ring" : ""}`}>
             <span className={`text-xs font-medium ${sunday ? "text-muted-foreground" : ""}`}>{Number(day.date.slice(8, 10))}</span>
             {record?.checkInAt && (
               <span className="text-xs tabular-nums">{time(record.checkInAt)}–{time(record.checkOutAt)}</span>
@@ -329,8 +333,17 @@ function CalendarView({ days, onSelect }: { days: Day[]; onSelect: (day: Day) =>
   )
 }
 
-function ListView({ days, actions, emptyText }: { days: Day[]; actions: DayActions; emptyText: string }) {
+function ListView({ days, actions, selectedDate, onSelect, emptyText }: {
+  days: Day[]
+  actions: DayActions
+  selectedDate: string | null
+  onSelect: (day: Day) => void
+  emptyText: string
+}) {
   const shown = days.filter((day) => day.record || day.holiday)
+  // While the detail panel is open the list is narrower, so shift, late/early and overtime (all in the panel) are hidden.
+  const compact = selectedDate !== null
+  const columns = compact ? 5 : 8
 
   return (
     <div className="rounded-xl border">
@@ -338,12 +351,12 @@ function ListView({ days, actions, emptyText }: { days: Day[]; actions: DayActio
         <TableHeader>
           <TableRow>
             <TableHead>Ngày</TableHead>
-            <TableHead>Ca</TableHead>
+            {!compact && <TableHead>Ca</TableHead>}
             <TableHead>Vào – Ra</TableHead>
             <TableHead>Trạng thái</TableHead>
-            <TableHead className="text-right">Muộn / Sớm</TableHead>
+            {!compact && <TableHead className="text-right">Muộn / Sớm</TableHead>}
             <TableHead className="text-right">Công</TableHead>
-            <TableHead className="text-right">Tăng ca</TableHead>
+            {!compact && <TableHead className="text-right">Tăng ca</TableHead>}
             <TableHead className="text-right">Thao tác</TableHead>
           </TableRow>
         </TableHeader>
@@ -352,44 +365,49 @@ function ListView({ days, actions, emptyText }: { days: Day[]; actions: DayActio
             const { record, holiday } = day
             const upcoming = record?.status === "MISSING_PUNCH" && isUpcoming(day)
             return (
-              <TableRow key={day.date} className={isOffDay(day) ? "bg-muted/40" : undefined}>
+              <TableRow key={day.date} className={`${isOffDay(day) ? "bg-muted/40" : ""} ${selectableRowClass(day.date === selectedDate)}`}
+                onClick={() => onSelect(day)}>
                 <TableCell className="font-medium whitespace-nowrap">
                   <span className="inline-block w-7 text-muted-foreground">{WEEKDAYS[weekday(day.date)]}</span>
                   {day.date.slice(8, 10)}/{day.date.slice(5, 7)}
                 </TableCell>
                 {record ? <>
-                  <TableCell className="text-muted-foreground tabular-nums">{time(record.scheduledStartAt)}–{time(record.scheduledEndAt)}</TableCell>
+                  {!compact && <TableCell className="text-muted-foreground tabular-nums">{time(record.scheduledStartAt)}–{time(record.scheduledEndAt)}</TableCell>}
                   <TableCell className="tabular-nums">{time(record.checkInAt)} – {time(record.checkOutAt)}</TableCell>
                   <TableCell>
                     <Badge variant={upcoming ? "outline" : STATUS_TONE[record.status]}>{statusLabel(day, record)}</Badge>
                     {holiday && <span className="block text-xs text-muted-foreground">{holiday.name}</span>}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {lateOrEarly(day) > 0 ? `${record.lateMinutes} / ${record.earlyLeaveMinutes} phút` : "—"}
-                  </TableCell>
+                  {!compact && (
+                    <TableCell className="text-right tabular-nums">
+                      {lateOrEarly(day) > 0 ? `${record.lateMinutes} / ${record.earlyLeaveMinutes} phút` : "—"}
+                    </TableCell>
+                  )}
                   <TableCell className="text-right tabular-nums">{hours(record.payableMinutes)} / {hours(record.scheduledMinutes)}</TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {record.overtimeMinutes > 0 ? `${hours(record.overtimeMinutes)} × ${record.overtimeMultiplier}` : "—"}
-                  </TableCell>
+                  {!compact && (
+                    <TableCell className="text-right tabular-nums">
+                      {record.overtimeMinutes > 0 ? `${hours(record.overtimeMinutes)} × ${record.overtimeMultiplier}` : "—"}
+                    </TableCell>
+                  )}
                   <RowActionsCell label={`ngày ${formatDate(record.workDate)}`}>
                     {recordActions(day, record, actions).map(({ key, icon, label, destructive, onClick }) => (
                       <RowActionItem key={key} icon={icon} destructive={destructive} disabled={actions.busy} onClick={onClick}>{label}</RowActionItem>
                     ))}
                   </RowActionsCell>
                 </> : (
-                  <TableCell colSpan={7} className="text-muted-foreground">Ngày lễ · {holiday?.name}</TableCell>
+                  <TableCell colSpan={columns - 1} className="text-muted-foreground">Ngày lễ · {holiday?.name}</TableCell>
                 )}
               </TableRow>
             )
           })}
-          {shown.length === 0 && <EmptyRow colSpan={8}>{emptyText}</EmptyRow>}
+          {shown.length === 0 && <EmptyRow colSpan={columns}>{emptyText}</EmptyRow>}
         </TableBody>
       </Table>
     </div>
   )
 }
 
-/** The actions a record allows; the list shows them in its row menu, the day dialog as buttons. */
+/** The actions a record allows; the list shows them in its row menu, the day panel as buttons. */
 function recordActions(day: Day, record: AttendanceRecord, actions: DayActions) {
   const { onPunch, onAbsent } = actions
   // A future day cannot have punches yet, and a full day of approved leave belongs to the leave workflow.
@@ -409,8 +427,8 @@ function RecordActions({ day, record, actions }: { day: Day; record: AttendanceR
   ))
 }
 
-/** Details of a calendar day, with the same actions as its list row. */
-function DayDialog({ day, actions, onClose }: { day: Day; actions: DayActions; onClose: () => void }) {
+/** Details of a day, opened from the calendar or the list, with the same actions as its list row. */
+function DayPanel({ day, actions, onClose }: { day: Day; actions: DayActions; onClose: () => void }) {
   const { record, holiday } = day
   const facts: [string, string][] = record ? [
     ["Trạng thái", statusLabel(day, record)],
@@ -421,34 +439,25 @@ function DayDialog({ day, actions, onClose }: { day: Day; actions: DayActions; o
     ["Đi muộn / về sớm", lateOrEarly(day) > 0 ? `${record.lateMinutes} / ${record.earlyLeaveMinutes} phút` : "—"],
     ["Tăng ca", record.overtimeMinutes > 0 ? `${hours(record.overtimeMinutes)} × ${record.overtimeMultiplier}` : "—"],
   ] : []
-  // Close first so the action's own dialog is the only one open.
-  const wrap = (action?: (record: AttendanceRecord) => void) =>
-    action && ((target: AttendanceRecord) => { onClose(); action(target) })
 
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>{WEEKDAYS[weekday(day.date)]}, {day.date.slice(8, 10)}/{day.date.slice(5, 7)}/{day.date.slice(0, 4)}</DialogTitle>
-          {holiday && <DialogDescription>Ngày lễ · {holiday.name}</DialogDescription>}
-        </DialogHeader>
-        {record && (
-          <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
-            {facts.map(([label, value]) => <div key={label} className="contents">
-              <dt className="text-muted-foreground">{label}</dt>
-              <dd className="tabular-nums">{value}</dd>
-            </div>)}
-          </dl>
-        )}
-        {record && (
-          <DialogFooter className="mt-4">
-            <RecordActions day={day} record={record} actions={{
-              ...actions, onPunch: wrap(actions.onPunch), onAbsent: wrap(actions.onAbsent),
-            }} />
-          </DialogFooter>
-        )}
-      </DialogContent>
-    </Dialog>
+    <DetailPanel
+      title={`${WEEKDAYS[weekday(day.date)]}, ${day.date.slice(8, 10)}/${day.date.slice(5, 7)}/${day.date.slice(0, 4)}`}
+      description={holiday ? `Ngày lễ · ${holiday.name}` : undefined}
+      onClose={onClose}
+      footer={record && recordActions(day, record, actions).length > 0 && <RecordActions day={day} record={record} actions={actions} />}
+    >
+      {record ? (
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+          {facts.map(([label, value]) => <div key={label} className="contents">
+            <dt className="text-muted-foreground">{label}</dt>
+            <dd className="tabular-nums">{value}</dd>
+          </div>)}
+        </dl>
+      ) : (
+        <p className="text-sm text-muted-foreground">Ngày lễ, không có bảng công.</p>
+      )}
+    </DetailPanel>
   )
 }
 
