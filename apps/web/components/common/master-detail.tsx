@@ -1,6 +1,6 @@
 "use client"
 
-import type { ReactNode } from "react"
+import { Children, type ReactNode } from "react"
 import { X } from "lucide-react"
 import { cn } from "cn"
 
@@ -45,7 +45,8 @@ export function DetailPanel({ title, description, leading, badges, footer, onClo
         </Button>
       </header>
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">{children}</div>
-      {footer && <footer className="flex flex-wrap justify-end gap-2 border-t p-3">{footer}</footer>}
+      {/* toArray drops the false/null left by conditional actions, so an empty list shows no footer. */}
+      {Children.toArray(footer).length > 0 && <footer className="flex flex-wrap justify-end gap-2 border-t p-3">{footer}</footer>}
     </section>
   )
 }

@@ -1,10 +1,11 @@
 "use client"
 
 import { useEffect, useState, type ReactNode } from "react"
-import { Ban, Check, FileX2, Loader2, X } from "lucide-react"
+import { Ban, Check, FileX2, Loader2, X, type LucideIcon } from "lucide-react"
 
 import { ErrorAlert, Pagination } from "@/components/common/list-controls"
 import { ALL_OPTION, FilterSelect, ListToolbar, useDebouncedValue } from "@/components/common/list-filters"
+import { DetailField, DetailPanel, DetailSection, MasterDetail, selectableRowClass } from "@/components/common/master-detail"
 import { RowActionItem, RowActionsCell } from "@/components/common/row-actions"
 import { formatDate, formatDateTime } from "@/lib/format-date"
 import { PageHeader } from "@/components/portal/page-header"
@@ -52,7 +53,33 @@ const isOpen = (request: ResignationRequest) =>
 type Tab = "mine" | "approvals" | "all"
 type Review = { request: ResignationRequest; approve: boolean }
 type Run = (success: string, action: () => Promise<unknown>) => Promise<boolean>
-type Actions = { busy: boolean; canManage: boolean; selfId: number | undefined; run: Run; onReview: (review: Review) => void }
+type Actions = {
+  busy: boolean
+  canManage: boolean
+  selfId: number | undefined
+  run: Run
+  onReview: (review: Review) => void
+  /** The request shown in the detail panel, highlighted in the table. */
+  selectedId: number | undefined
+  onSelect: (request: ResignationRequest) => void
+}
+
+type ResignationAction = { key: string; label: string; icon: LucideIcon; destructive?: boolean; onClick: () => void }
+
+/** What can be done with a request right now; the row menu and the detail panel both offer this list. */
+function resignationActionsFor(request: ResignationRequest, { canManage, selfId, run, onReview }: Actions): ResignationAction[] {
+  const pending = request.status === "PENDING"
+  const decides = pending && request.approverEmployeeId === selfId
+  const items: (ResignationAction | false)[] = [
+    decides && { key: "approve", label: "Duyệt", icon: Check, onClick: () => onReview({ request, approve: true }) },
+    decides && { key: "reject", label: "Từ chối", icon: X, destructive: true, onClick: () => onReview({ request, approve: false }) },
+    pending && (request.employeeId === selfId || canManage) && {
+      key: "cancel", label: "Rút đơn", icon: Ban, destructive: true,
+      onClick: () => void run("Đã rút đơn", () => workforceApi(`resignation-requests/${request.id}/cancel`, "POST")),
+    },
+  ]
+  return items.filter((item): item is ResignationAction => item !== false)
+}
 
 export function ResignationsPage({ initialTab }: { initialTab?: Tab }) {
   const { session } = usePortalSession()
@@ -70,6 +97,8 @@ export function ResignationsPage({ initialTab }: { initialTab?: Tab }) {
   const [selectedTab, setTab] = useState<Tab>(initialTab ?? (canReadOwn ? "mine" : "all"))
   const [creating, setCreating] = useState(false)
   const [review, setReview] = useState<Review | null>(null)
+  // The row whose detail panel is open. It closes on another tab or after any change, as the row may be stale.
+  const [selected, setSelected] = useState<{ request: ResignationRequest; tab: Tab; revision: number } | null>(null)
 
   // Approval follows the reporting line, not a permission: only the approver fixed on submit decides.
   useEffect(() => {
@@ -90,10 +119,15 @@ export function ResignationsPage({ initialTab }: { initialTab?: Tab }) {
     return () => { active = false }
   }, [canReadOwn, selfId, revision])
 
-  const actions: Actions = { busy, canManage, selfId, run, onReview: setReview }
   const showApprovals = (pending?.length ?? 0) > 0
   // Once the last pending request is decided its tab disappears; fall back to the default tab.
   const tab = selectedTab === "approvals" && !showApprovals ? (canReadOwn ? "mine" : "all") : selectedTab
+  const openRequest = selected && selected.tab === tab && selected.revision === revision ? selected.request : null
+  const actions: Actions = {
+    busy, canManage, selfId, run, onReview: setReview,
+    selectedId: openRequest?.id,
+    onSelect: (request) => setSelected({ request, tab, revision }),
+  }
   const open = mine?.find(isOpen)
 
   return (
@@ -124,6 +158,10 @@ export function ResignationsPage({ initialTab }: { initialTab?: Tab }) {
           </Tabs>
         )}
 
+        <MasterDetail detail={openRequest && (
+          <ResignationDetailPanel key={openRequest.id} request={openRequest} actions={actions} onClose={() => setSelected(null)} />
+        )}>
+        <div className="grid gap-4">
         {tab === "mine" && canReadOwn && (
           <Card>
             <CardHeader>
@@ -153,6 +191,8 @@ export function ResignationsPage({ initialTab }: { initialTab?: Tab }) {
           </Card>
         )}
         {tab === "all" && canReadAll && <AllResignations revision={revision} actions={actions} />}
+        </div>
+        </MasterDetail>
       </div>
 
       {creating && self && (
@@ -252,22 +292,14 @@ function ResignationTable({ requests, showEmployee = false, emptyText, actions }
   emptyText: string
   actions: Actions
 }) {
-  const { busy, canManage, selfId, run, onReview } = actions
-  const columns = showEmployee ? 7 : 6
-  const menu = (request: ResignationRequest): ReactNode[] => {
-    const pending = request.status === "PENDING"
-    const decides = pending && request.approverEmployeeId === selfId
-    return [
-      decides && <RowActionItem key="approve" icon={Check} disabled={busy} onClick={() => onReview({ request, approve: true })}>Duyệt</RowActionItem>,
-      decides && <RowActionItem key="reject" icon={X} destructive disabled={busy} onClick={() => onReview({ request, approve: false })}>Từ chối</RowActionItem>,
-      pending && (request.employeeId === selfId || canManage) && (
-        <RowActionItem key="cancel" icon={Ban} destructive disabled={busy}
-          onClick={() => void run("Đã rút đơn", () => workforceApi(`resignation-requests/${request.id}/cancel`, "POST"))}>
-          Rút đơn
-        </RowActionItem>
-      ),
-    ]
-  }
+  // While the detail panel is open the list is narrower, so approver and submit time (both in the panel) are hidden.
+  const compact = actions.selectedId !== undefined
+  const columns = (showEmployee ? 7 : 6) - (compact ? 2 : 0)
+  const menu = (request: ResignationRequest): ReactNode[] => resignationActionsFor(request, actions).map((action) => (
+    <RowActionItem key={action.key} icon={action.icon} destructive={action.destructive} disabled={actions.busy} onClick={action.onClick}>
+      {action.label}
+    </RowActionItem>
+  ))
 
   return (
     <div className="rounded-xl border">
@@ -278,17 +310,17 @@ function ResignationTable({ requests, showEmployee = false, emptyText, actions }
             {showEmployee && <TableHead>Nhân viên</TableHead>}
             <TableHead>Ngày làm việc cuối</TableHead>
             <TableHead>Trạng thái</TableHead>
-            <TableHead>Người duyệt</TableHead>
-            <TableHead>Ngày nộp</TableHead>
+            {!compact && <TableHead>Người duyệt</TableHead>}
+            {!compact && <TableHead>Ngày nộp</TableHead>}
             <TableHead className="text-right">Thao tác</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {requests.map((request) => (
-            <TableRow key={request.id}>
+            <TableRow key={request.id} className={selectableRowClass(request.id === actions.selectedId)} onClick={() => actions.onSelect(request)}>
               <TableCell>
                 <span className="font-medium">#{request.id}</span>
-                <span className="block max-w-64 truncate text-xs text-muted-foreground" title={request.reason}>{request.reason}</span>
+                <span className={`block truncate text-xs ${compact ? "max-w-40" : "max-w-64"} text-muted-foreground`} title={request.reason}>{request.reason}</span>
               </TableCell>
               {showEmployee && (
                 <TableCell>
@@ -301,10 +333,10 @@ function ResignationTable({ requests, showEmployee = false, emptyText, actions }
                 <Badge variant={STATUS_TONE[request.status]}>
                   {request.completedAt ? "Đã nghỉ việc" : RESIGNATION_STATUS_LABELS[request.status]}
                 </Badge>
-                {request.reviewComment && <span className="block max-w-56 text-xs text-muted-foreground">{request.reviewComment}</span>}
+                {!compact && request.reviewComment && <span className="block max-w-56 text-xs text-muted-foreground">{request.reviewComment}</span>}
               </TableCell>
-              <TableCell className="text-sm">{request.approverEmployeeName}</TableCell>
-              <TableCell className="text-sm">{formatDateTime(request.createdAt)}</TableCell>
+              {!compact && <TableCell className="text-sm">{request.approverEmployeeName}</TableCell>}
+              {!compact && <TableCell className="text-sm">{formatDateTime(request.createdAt)}</TableCell>}
               <RowActionsCell label={`đơn #${request.id}`}>{menu(request)}</RowActionsCell>
             </TableRow>
           ))}
@@ -312,6 +344,55 @@ function ResignationTable({ requests, showEmployee = false, emptyText, actions }
         </TableBody>
       </Table>
     </div>
+  )
+}
+
+/** The detail side of the resignation list: the whole request, its review and the actions available on it. */
+function ResignationDetailPanel({ request, actions, onClose }: { request: ResignationRequest; actions: Actions; onClose: () => void }) {
+  return (
+    <DetailPanel
+      title={`Đơn #${request.id}`}
+      badges={(
+        <Badge variant={STATUS_TONE[request.status]}>
+          {request.completedAt ? "Đã nghỉ việc" : RESIGNATION_STATUS_LABELS[request.status]}
+        </Badge>
+      )}
+      description={`Nộp lúc ${formatDateTime(request.createdAt)}`}
+      onClose={onClose}
+      footer={resignationActionsFor(request, actions).map((action) => (
+        <Button key={action.key} type="button" size="sm" variant={action.destructive ? "outline" : "default"}
+          disabled={actions.busy} onClick={action.onClick}>
+          <action.icon /> {action.label}
+        </Button>
+      ))}
+    >
+      <DetailSection title="Nhân viên">
+        <dl className="grid grid-cols-2 gap-3">
+          <DetailField label="Họ tên" value={request.employeeName} />
+          <DetailField label="Mã nhân viên" value={request.employeeCode} />
+        </dl>
+      </DetailSection>
+
+      <DetailSection title="Nghỉ việc">
+        <dl className="grid grid-cols-2 gap-3">
+          <DetailField label="Ngày làm việc cuối" value={formatDate(request.lastWorkingDate)} />
+          <DetailField label="Hoàn tất lúc" value={formatDateTime(request.completedAt)} />
+        </dl>
+        <dl className="mt-3">
+          <DetailField label="Lý do" value={request.reason} />
+        </dl>
+      </DetailSection>
+
+      <DetailSection title="Duyệt đơn">
+        <dl className="grid grid-cols-2 gap-3">
+          <DetailField label="Người duyệt" value={request.approverEmployeeName} />
+          <DetailField label="Duyệt lúc" value={formatDateTime(request.reviewedAt)} />
+        </dl>
+        <dl className="mt-3">
+          <DetailField label="Ý kiến" value={request.reviewComment} />
+        </dl>
+      </DetailSection>
+    </DetailPanel>
   )
 }
 
