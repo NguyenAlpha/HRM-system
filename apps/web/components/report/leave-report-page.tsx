@@ -127,7 +127,7 @@ export function LeaveReportPage() {
                 </div>
               )}
               chart={(
-                <CategoryBarChart horizontal label={`Ngày phép đã dùng năm ${year}`} emptyLabel={`Chưa ai dùng phép năm ${year}.`}
+                <CategoryBarChart label={`Ngày phép đã dùng năm ${year}`} emptyLabel={`Chưa ai dùng phép năm ${year}.`}
                   format={(value) => days(value)}
                   items={topUsers.map((row) => ({ name: row.employeeName, value: inDays(row, row.balance.usedMinutes) }))} />
               )}

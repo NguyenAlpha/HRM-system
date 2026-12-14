@@ -156,7 +156,7 @@ export function PayrollReportPage() {
                 />
               )}
               chart={(
-                <CategoryBarChart horizontal label={`Tổng thu nhập theo đơn vị năm ${year}`} format={shortMoney}
+                <CategoryBarChart label={`Tổng thu nhập theo đơn vị năm ${year}`} format={shortMoney}
                   emptyLabel={`Chưa có phiếu lương đã duyệt nào trong năm ${year}.`}
                   items={data.units.map((unit) => ({ name: unit.organizationUnit, value: unit.amounts.grossPay }))} />
               )}

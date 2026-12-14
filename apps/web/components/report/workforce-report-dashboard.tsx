@@ -267,7 +267,7 @@ function DistributionSection({ title, description, items }: { title: string; des
         </div>
       )}
       chart={(
-        <CategoryBarChart horizontal label={`Số người theo ${title.toLowerCase()}`}
+        <CategoryBarChart label={`Số người theo ${title.toLowerCase()}`}
           format={(value) => Math.round(value).toLocaleString("vi-VN")}
           items={items.map((item) => ({ name: item.label, value: item.count }))} />
       )}

@@ -128,7 +128,7 @@ export function MonthlyStatusReportPage() {
                 </div>
               )}
               chart={(
-                <CategoryBarChart horizontal label={`Số ngày nghỉ theo loại tháng ${label}`}
+                <CategoryBarChart label={`Số ngày nghỉ theo loại tháng ${label}`}
                   emptyLabel="Không ai nghỉ phép trong tháng."
                   format={(value) => value.toLocaleString("vi-VN", { maximumFractionDigits: 1 })}
                   items={LEAVE_COLUMNS.map(([column, pick]) => ({ name: column, value: data.rows.reduce((sum, row) => sum + pick(row), 0) }))} />

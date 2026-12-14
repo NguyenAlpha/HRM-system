@@ -7,7 +7,7 @@ import { ErrorAlert } from "@/components/common/list-controls"
 import { ALL_OPTION, FilterSelect, ListToolbar, useDebouncedValue } from "@/components/common/list-filters"
 import { PageHeader } from "@/components/portal/page-header"
 import { usePortalSession } from "@/components/portal/portal-shell"
-import { ExportButton, MonthPicker, StatTile, downloadCsv } from "@/components/report/report-shared"
+import { CategoryBarChart, ExportButton, MonthPicker, ReportSplitCard, StatTile, downloadCsv } from "@/components/report/report-shared"
 import { Button } from "@/components/ui/button"
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -82,6 +82,11 @@ export function AttendanceReportPage() {
   const total = (pick: (totals: Totals) => number) => (lines ?? []).reduce((sum, line) => sum + pick(line.totals), 0)
   const payable = total((totals) => totals.payableDays)
   const standard = total((totals) => totals.standardDays)
+  // The ten with the most minutes late or leaving early, for the table and chart above the full list.
+  const mostLate = [...(lines ?? [])]
+    .filter((line) => line.totals.lateMinutes > 0)
+    .sort(ORDERS.late.compare)
+    .slice(0, 10)
 
   function exportLines() {
     if (!lines) return
@@ -115,6 +120,44 @@ export function AttendanceReportPage() {
               <StatTile label="Tăng ca đã duyệt" value={hours(total((totals) => totals.overtimeMinutes))}
                 hint={`${total((totals) => totals.missingDays)} ngày thiếu chấm công`} />
             </section>
+
+            {lines && (
+              <ReportSplitCard
+                title={`Đi muộn / về sớm nhiều nhất — tháng ${month.slice(5, 7)}/${month.slice(0, 4)}`}
+                description="10 nhân viên có tổng số phút đi muộn và về sớm lớn nhất, theo bộ lọc bên dưới."
+                table={(
+                  <div className="rounded-xl border">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Nhân viên</TableHead>
+                          <TableHead className="text-right">Số lần</TableHead>
+                          <TableHead className="text-right">Tổng thời gian</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {mostLate.map(({ row, totals }) => (
+                          <TableRow key={row.employeeId}>
+                            <TableCell>
+                              <span className="font-medium">{row.employeeName}</span>
+                              <span className="block text-xs text-muted-foreground">{row.employeeCode}</span>
+                            </TableCell>
+                            <TableCell className="text-right tabular-nums">{totals.lateCount}</TableCell>
+                            <TableCell className="text-right font-semibold tabular-nums">{totals.lateMinutes} phút</TableCell>
+                          </TableRow>
+                        ))}
+                        {mostLate.length === 0 && <EmptyRow colSpan={3}>Không ai đi muộn hay về sớm trong tháng.</EmptyRow>}
+                      </TableBody>
+                    </Table>
+                  </div>
+                )}
+                chart={(
+                  <CategoryBarChart label="Phút đi muộn / về sớm" emptyLabel="Không ai đi muộn hay về sớm trong tháng."
+                    format={(value) => `${Math.round(value)} phút`}
+                    items={mostLate.map(({ row, totals }) => ({ name: row.employeeName, value: totals.lateMinutes }))} />
+                )}
+              />
+            )}
 
             <Card>
               <CardHeader>
