@@ -8,7 +8,7 @@ import { ALL_OPTION, FilterSelect, ListToolbar, useDebouncedValue } from "@/comp
 import { formatDate } from "@/lib/format-date"
 import { PageHeader } from "@/components/portal/page-header"
 import { usePortalSession } from "@/components/portal/portal-shell"
-import { ExportButton, MonthPicker, StatTile, downloadCsv } from "@/components/report/report-shared"
+import { CategoryBarChart, ExportButton, MonthPicker, ReportSplitCard, StatTile, downloadCsv } from "@/components/report/report-shared"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -96,6 +96,44 @@ export function MonthlyStatusReportPage() {
               <StatTile label="Có nghỉ phép" value={`${data.employeesOnLeave} người`} hint={`${days(Number(data.leaveDays))} ngày`} />
               <StatTile label="Vắng không phép" value={`${data.absentDays} ngày`} />
             </section>
+
+            <ReportSplitCard
+              title={`Nghỉ phép theo loại — tháng ${label}`}
+              description="Số ngày nghỉ theo đơn đã duyệt của mọi nhân viên trong tháng (nửa ngày là 0,5)."
+              table={(
+                <div className="rounded-xl border">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Loại nghỉ</TableHead>
+                        <TableHead className="text-right">Số người</TableHead>
+                        <TableHead className="text-right">Số ngày</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {LEAVE_COLUMNS.map(([column, pick]) => (
+                        <TableRow key={column}>
+                          <TableCell>{column}</TableCell>
+                          <TableCell className="text-right tabular-nums">{data.rows.filter((row) => pick(row) > 0).length || "—"}</TableCell>
+                          <TableCell className="text-right tabular-nums">{days(data.rows.reduce((sum, row) => sum + pick(row), 0))}</TableCell>
+                        </TableRow>
+                      ))}
+                      <TableRow className="bg-muted/40 font-semibold hover:bg-muted/40">
+                        <TableCell>Tổng</TableCell>
+                        <TableCell className="text-right tabular-nums">{data.employeesOnLeave || "—"}</TableCell>
+                        <TableCell className="text-right tabular-nums">{days(Number(data.leaveDays))}</TableCell>
+                      </TableRow>
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
+              chart={(
+                <CategoryBarChart horizontal label={`Số ngày nghỉ theo loại tháng ${label}`}
+                  emptyLabel="Không ai nghỉ phép trong tháng."
+                  format={(value) => value.toLocaleString("vi-VN", { maximumFractionDigits: 1 })}
+                  items={LEAVE_COLUMNS.map(([column, pick]) => ({ name: column, value: data.rows.reduce((sum, row) => sum + pick(row), 0) }))} />
+              )}
+            />
 
             <Card>
               <CardHeader>
