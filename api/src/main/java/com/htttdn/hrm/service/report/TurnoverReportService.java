@@ -37,6 +37,7 @@ public class TurnoverReportService {
      * <p>Năm hiện tại chỉ tính tới hết tháng này. Người vào làm được đếm nếu thuộc phạm vi ở cuối tháng vào
      * làm (hoặc ngày nghỉ việc, nếu nghỉ ngay trong tháng đó).
      *
+     * @param year năm báo cáo; năm nay hoặc trước đó
      * @return từng tháng và cả năm, kèm danh sách sự kiện vào/nghỉ theo ngày rồi theo mã nhân viên
      * @throws BusinessException năm ở tương lai (→ 400 {@code VALIDATION_ERROR})
      */
@@ -48,8 +49,11 @@ public class TurnoverReportService {
         }
         int lastMonth = year == today.getYear() ? today.getMonthValue() : 12;
         LocalDate yearStart = LocalDate.of(year, 1, 1);
+        // Ngày cuối của tháng cuối cùng được tính (31/12, hoặc cuối tháng này nếu là năm nay).
         LocalDate yearEnd = yearStart.withMonth(lastMonth).withDayOfMonth(yearStart.withMonth(lastMonth).lengthOfMonth());
 
+        // Lấy một lần mọi người còn làm từ 31/12 năm trước (để đếm quân số đầu năm) tới yearEnd; các tháng
+        // bên dưới chỉ lọc lại danh sách này trong bộ nhớ.
         ReportSupport.Population population = reportSupport.population(HR_REPORT_READ, yearStart.minusDays(1), yearEnd);
 
         List<TurnoverReportResponse.TurnoverMonth> months = new ArrayList<>();
@@ -58,6 +62,7 @@ public class TurnoverReportService {
             LocalDate first = LocalDate.of(year, month, 1);
             LocalDate last = first.withDayOfMonth(first.lengthOfMonth());
             LocalDate previousEnd = first.minusDays(1);
+            // Quân số đầu tháng = quân số cuối ngày cuối tháng trước.
             long start = population.headcount(previousEnd);
             long end = population.headcount(last);
             long hires = 0;
@@ -66,6 +71,8 @@ public class TurnoverReportService {
                 LocalDate hired = employee.getHireDate();
                 LocalDate ended = employee.getTerminationDate();
                 if (!hired.isBefore(first) && !hired.isAfter(last)) {
+                    // Xét phạm vi ở cuối tháng; người vào rồi nghỉ ngay trong tháng thì xét ở ngày nghỉ, vì
+                    // sau ngày đó phân công đã đóng và role theo đơn vị không còn thấy họ.
                     LocalDate seenOn = ended != null && ended.isBefore(last) ? ended : last;
                     if (population.visible(employee, seenOn)) {
                         hires++;
@@ -81,6 +88,7 @@ public class TurnoverReportService {
             months.add(new TurnoverReportResponse.TurnoverMonth(month, start, hires, terminations, end, rate(terminations, start, end)));
         }
 
+        // Cả năm: quân số đầu = đầu tháng 1, cuối = cuối tháng cuối cùng; vào/nghỉ cộng từ các tháng.
         long headcountStart = months.getFirst().headcountStart();
         long headcountEnd = months.getLast().headcountEnd();
         long hires = months.stream().mapToLong(TurnoverReportResponse.TurnoverMonth::hires).sum();
@@ -95,6 +103,7 @@ public class TurnoverReportService {
         if (start + end == 0) {
             return BigDecimal.ZERO.setScale(2);
         }
+        // nghỉ / ((đầu + cuối) / 2) × 100 = nghỉ × 200 / (đầu + cuối): gộp lại để chỉ chia một lần.
         return BigDecimal.valueOf(terminations * 200)
             .divide(BigDecimal.valueOf(start + end), 2, RoundingMode.HALF_UP);
     }

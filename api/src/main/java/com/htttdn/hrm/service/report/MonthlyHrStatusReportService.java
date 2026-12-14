@@ -49,6 +49,11 @@ public class MonthlyHrStatusReportService {
      *
      * <p>Ngày nghỉ = phút nghỉ / phút ca của từng ngày công, nên nghỉ nửa ngày là 0,5.
      *
+     * <p>Thứ tự: chọn người làm trong tháng → lấy phân công chính (đơn vị, chức vụ) → đọc chấm công cả tháng
+     * một lần để cộng ngày nghỉ phép và ngày vắng → dựng từng dòng và cộng các số tổng.
+     *
+     * @param year năm báo cáo
+     * @param month tháng 1–12
      * @return quân số đầu/cuối tháng, số vào, số nghỉ, số người có nghỉ phép, tổng ngày nghỉ, tổng ngày vắng
      *         và các dòng theo mã nhân viên
      * @throws BusinessException tháng ở tương lai (→ 400 {@code VALIDATION_ERROR})
@@ -86,17 +91,21 @@ public class MonthlyHrStatusReportService {
         List<Employee> employees = bySeenOn.values().stream().flatMap(List::stream)
             .sorted(Comparator.comparing(Employee::getEmployeeCode)).toList();
 
+        // leave: employeeId → (loại phép → số ngày); absences: employeeId → số ngày vắng không phép.
+        // Một query lấy chấm công của mọi người trong tháng, rồi gom theo người trong bộ nhớ.
         Map<Long, Map<LeaveType, BigDecimal>> leave = new HashMap<>();
         Map<Long, Long> absences = new HashMap<>();
         for (AttendanceRecord record : attendanceRecordRepository.findByEmployeeIdInAndWorkDateBetweenOrderByWorkDateAsc(
             employees.stream().map(Employee::getId).toList(), first, last)) {
             Long employeeId = record.getEmployee().getId();
+            // Ngày công có gắn đơn nghỉ (leave_request_id) và có phút nghỉ → quy ra phần ngày, cộng dồn theo loại phép.
             if (record.getLeaveRequest() != null && record.getLeaveMinutes() > 0) {
                 BigDecimal days = BigDecimal.valueOf(record.getLeaveMinutes())
                     .divide(BigDecimal.valueOf(record.getScheduledMinutes()), 4, RoundingMode.HALF_UP);
                 leave.computeIfAbsent(employeeId, id -> new EnumMap<>(LeaveType.class))
                     .merge(record.getLeaveRequest().getLeaveType(), days, BigDecimal::add);
             }
+            // Vắng không phép do HR ghi khi đối soát; mỗi bản ghi là một ngày.
             if (record.getStatus() == AttendanceStatus.UNAUTHORIZED_ABSENCE) {
                 absences.merge(employeeId, 1L, Long::sum);
             }
@@ -110,6 +119,7 @@ public class MonthlyHrStatusReportService {
         long absentDays = 0;
         for (Employee employee : employees) {
             LocalDate ended = employee.getTerminationDate();
+            // Nghỉ trong tháng (ngày làm cuối ≤ cuối tháng; người nghỉ trước tháng đã bị loại ở trên).
             boolean terminated = ended != null && !ended.isAfter(last);
             boolean hired = !employee.getHireDate().isBefore(first);
             hires += hired ? 1 : 0;
@@ -120,6 +130,8 @@ public class MonthlyHrStatusReportService {
             leaveDays = leaveDays.add(total);
             long absent = absences.getOrDefault(employee.getId(), 0L);
             absentDays += absent;
+            // Có thể null nếu ngày đó người này không có phân công chính → đơn vị, chức vụ để trống.
+            // Trạng thái ưu tiên TERMINATED rồi NEW_HIRE: người vào rồi nghỉ ngay trong tháng là TERMINATED.
             EmployeeAssignment assignment = assignments.get(employee.getId());
             rows.add(new MonthlyHrStatusReportResponse.Row(
                 employee.getId(), employee.getEmployeeCode(), employee.getFullName(),

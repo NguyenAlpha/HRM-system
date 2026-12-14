@@ -54,11 +54,14 @@ public class WorkforceReportService {
         EmploymentStatus employmentStatus
     ) {
         LocalDate asOfDate = reportSupport.asOfDate(requestedDate);
+        // Một query lấy mọi người trong phạm vi, sau đó đếm trong Java (không GROUP BY trong SQL) vì thâm niên
+        // phải tính từ ngày theo từng người.
         List<Employee> employees = reportSupport.eligibleEmployees(
             HR_REPORT_READ, asOfDate, organizationUnitId, workLocationId, employmentStatus
         );
         long total = employees.size();
 
+        // Khởi tạo mọi mức = 0 trước khi đếm → mức không có ai vẫn hiện trong kết quả với 0 người.
         Map<EducationLevel, Long> educationCounts = new EnumMap<>(EducationLevel.class);
         for (EducationLevel level : EducationLevel.values()) {
             educationCounts.put(level, 0L);
@@ -67,6 +70,7 @@ public class WorkforceReportService {
         long totalSeniorityMonths = 0;
         Map<String, Long> seniorityCounts = initializedSeniorityCounts();
 
+        // Một vòng lặp đếm cả hai phân bố: trình độ (thiếu → "Chưa cập nhật") và nhóm thâm niên.
         for (Employee employee : employees) {
             if (employee.getHighestEducationLevel() == null) {
                 missingEducation++;
@@ -80,6 +84,7 @@ public class WorkforceReportService {
             seniorityCounts.compute(bucket, (key, value) -> value + 1);
         }
 
+        // Phần trăm mỗi dòng tính trên tổng số người (ReportSupport.item), nên các dòng cộng lại ≈ 100%.
         List<DistributionItemResponse> education = new ArrayList<>();
         for (EducationLevel level : EducationLevel.values()) {
             education.add(item(level.name(), educationLabel(level), educationCounts.get(level), total));
@@ -94,6 +99,7 @@ public class WorkforceReportService {
             item("TEN_YEARS_OR_MORE", "Từ 10 năm", seniorityCounts.get("TEN_YEARS_OR_MORE"), total)
         );
 
+        // Thâm niên bình quân (năm) = tổng số tháng / (số người × 12), làm tròn 1 chữ số; không ai → 0.0.
         BigDecimal averageYears = total == 0
             ? BigDecimal.ZERO.setScale(1)
             : BigDecimal.valueOf(totalSeniorityMonths)
@@ -104,11 +110,16 @@ public class WorkforceReportService {
         );
     }
 
-    /** Số tháng thâm niên tròn từ {@code seniorityStartDate} đến ngày chốt (hoặc ngày nghỉ việc nếu sớm hơn). */
+    /**
+     * Số tháng thâm niên tròn từ {@code seniorityStartDate} đến ngày chốt (hoặc ngày nghỉ việc nếu sớm hơn).
+     * {@code seniorityStartDate} hiện luôn được gán bằng {@code hireDate} khi tạo hồ sơ; DB chỉ ràng buộc
+     * {@code seniority_start_date >= hire_date} (V2) nên về lý thuyết nó có thể sau ngày chốt → chặn về 0.
+     */
     private long seniorityMonths(Employee employee, LocalDate asOfDate) {
         return Math.max(0, ChronoUnit.MONTHS.between(employee.getSeniorityStartDate(), employee.employedTo(asOfDate)));
     }
 
+    /** Nhóm thâm niên theo số tháng: dưới 1 năm, 1–3, 3–5, 5–10, từ 10 năm (cận dưới tính, cận trên không). */
     private String seniorityBucket(long months) {
         if (months < 12) return "UNDER_ONE_YEAR";
         if (months < 36) return "ONE_TO_THREE_YEARS";

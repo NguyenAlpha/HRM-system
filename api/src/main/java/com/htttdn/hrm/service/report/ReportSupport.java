@@ -65,6 +65,12 @@ public class ReportSupport {
     /**
      * Nhân viên chưa xóa, đang làm việc vào {@code asOfDate} và nằm trong phạm vi {@code permissionCode} tại
      * ngày đó; lọc thêm theo trạng thái và đơn vị/địa điểm của phân công chính ngày đó (null → không lọc).
+     *
+     * <p>Mọi điều kiện ghép (AND) thành một {@link Specification} → chỉ một câu SELECT, lọc ngay trong SQL.
+     *
+     * @param permissionCode permission của báo cáo ({@code report.hr.read} / {@code report.payroll.read}),
+     *        quyết định người xem thấy cả công ty, vài đơn vị/địa điểm hay chỉ chính mình
+     * @return danh sách nhân viên để service báo cáo tự đếm; rỗng nếu người xem không có phạm vi nào
      */
     List<Employee> eligibleEmployees(
         String permissionCode,
@@ -73,6 +79,8 @@ public class ReportSupport {
         Long workLocationId,
         EmploymentStatus employmentStatus
     ) {
+        // resolve() hợp phạm vi của mọi lần gán role chứa permission; toSpecification(asOfDate) xét phân công
+        // chính tại ngày chốt (không phải hôm nay) → báo cáo quá khứ vẫn đúng với người đã chuyển đơn vị.
         Specification<Employee> specification = notDeleted()
             .and(employeeAccessScopeService.resolve(permissionCode).toSpecification(asOfDate))
             .and(hiredBy(asOfDate))
@@ -93,6 +101,11 @@ public class ReportSupport {
      * {@code hiredBy} và chưa nghỉ trước {@code notEndedBefore}. Phạm vi quyền được xét riêng ở từng ngày
      * ({@link Population#visibleAt}), vì phân công của người đã nghỉ đã đóng: xét ở ngày họ còn làm thì role
      * theo đơn vị vẫn thấy người rời đơn vị mình.
+     *
+     * @param permissionCode permission của báo cáo, dùng để xét phạm vi
+     * @param notEndedBefore đầu khoảng (thường là ngày cuối kỳ trước, để đếm được quân số đầu kỳ); chú ý
+     *        tham số này đứng <i>trước</i> {@code hiredBy}
+     * @param hiredBy cuối khoảng
      */
     Population population(String permissionCode, LocalDate notEndedBefore, LocalDate hiredBy) {
         EmployeeAccessScopeService.EmployeeAccessScope scope = employeeAccessScopeService.resolve(permissionCode);
@@ -153,11 +166,16 @@ public class ReportSupport {
         return (root, query, criteriaBuilder) -> criteriaBuilder.isNull(root.get("deletedAt"));
     }
 
+    /** Đã vào làm chậm nhất ngày {@code date} ({@code hireDate <= date}). */
     private Specification<Employee> hiredBy(LocalDate date) {
         return (root, query, criteriaBuilder) ->
             criteriaBuilder.lessThanOrEqualTo(root.get("hireDate"), date);
     }
 
+    /**
+     * Chưa nghỉ việc trước ngày {@code date}. {@code terminationDate} là ngày làm việc cuối cùng nên người
+     * nghỉ đúng ngày {@code date} vẫn được tính ({@code >=}).
+     */
     private Specification<Employee> notEndedBefore(LocalDate date) {
         return (root, query, criteriaBuilder) -> criteriaBuilder.or(
             criteriaBuilder.isNull(root.get("terminationDate")),

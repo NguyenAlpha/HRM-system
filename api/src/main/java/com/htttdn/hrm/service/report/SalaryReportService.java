@@ -75,6 +75,8 @@ public class SalaryReportService {
             salaries.put(salaryHistory.getEmployee().getId(), salaryHistory.getBaseSalary());
         }
 
+        // Một vòng lặp tính cả tổng (để ra trung bình), thấp nhất, cao nhất và số người mỗi khoảng lương;
+        // chỉ người có lương mới vào các số này.
         Map<String, Long> salaryCounts = initializedSalaryCounts();
         BigDecimal totalSalary = BigDecimal.ZERO;
         BigDecimal minimum = null;
@@ -97,6 +99,7 @@ public class SalaryReportService {
         BigDecimal average = withSalary == 0
             ? null
             : totalSalary.divide(BigDecimal.valueOf(withSalary), 2, RoundingMode.HALF_UP);
+        // Phần trăm tính trên tổng số người (kể cả người chưa có lương), nên 6 dòng cộng lại ≈ 100%.
         List<DistributionItemResponse> distribution = List.of(
             item("UNDER_10M", "Dưới 10 triệu", salaryCounts.get("UNDER_10M"), total),
             item("FROM_10M_TO_15M", "10 – dưới 15 triệu", salaryCounts.get("FROM_10M_TO_15M"), total),
@@ -119,6 +122,7 @@ public class SalaryReportService {
         );
     }
 
+    /** Khoảng lương cơ bản (VND): dưới 10 triệu, 10–15, 15–20, 20–30, từ 30 triệu (cận dưới tính, cận trên không). */
     private String salaryBucket(BigDecimal salary) {
         if (salary.compareTo(TEN_MILLION) < 0) return "UNDER_10M";
         if (salary.compareTo(FIFTEEN_MILLION) < 0) return "FROM_10M_TO_15M";
@@ -127,6 +131,7 @@ public class SalaryReportService {
         return "FROM_30M";
     }
 
+    /** Mọi khoảng lương bắt đầu từ 0 → khoảng không có ai vẫn hiện trong kết quả. */
     private Map<String, Long> initializedSalaryCounts() {
         Map<String, Long> counts = new HashMap<>();
         counts.put("UNDER_10M", 0L);
