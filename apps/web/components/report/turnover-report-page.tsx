@@ -7,7 +7,7 @@ import { ErrorAlert } from "@/components/common/list-controls"
 import { formatDate } from "@/lib/format-date"
 import { PageHeader } from "@/components/portal/page-header"
 import { usePortalSession } from "@/components/portal/portal-shell"
-import { ExportButton, MonthlyColumnChart, StatTile, YearPicker, downloadCsv } from "@/components/report/report-shared"
+import { ExportButton, MonthlyColumnChart, ReportSplitCard, StatTile, YearPicker, downloadCsv } from "@/components/report/report-shared"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -76,66 +76,55 @@ export function TurnoverReportPage() {
               <StatTile label="Tỷ lệ nghỉ việc" value={percent(Number(data.turnoverRate))} hint="Nghỉ việc / quân số bình quân" />
             </section>
 
-            <div className="grid gap-4 lg:grid-cols-5">
-              <Card className="lg:col-span-2">
-                <CardHeader>
-                  <CardTitle>Quân số cuối tháng</CardTitle>
-                  <CardDescription>Số người đang làm việc vào ngày cuối mỗi tháng.</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <MonthlyColumnChart label={`Quân số cuối tháng năm ${year}`}
-                    points={Array.from({ length: 12 }, (_, index) => {
-                      const month = data.months.find((item) => item.month === index + 1)
-                      return { month: index + 1, value: month ? month.headcountEnd : null }
-                    })}
-                    format={(value) => Math.round(value).toLocaleString("vi-VN")} />
-                </CardContent>
-              </Card>
-
-              <Card className="lg:col-span-3">
-                <CardHeader>
-                  <CardTitle>Theo tháng</CardTitle>
-                  <CardDescription>Đầu kỳ + vào làm − nghỉ việc = cuối kỳ. Người nghỉ ngày nào thì không tính vào cuối ngày đó.</CardDescription>
-                  <CardAction><ExportButton onClick={exportMonths} /></CardAction>
-                </CardHeader>
-                <CardContent>
-                  <div className="rounded-xl border">
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Tháng</TableHead>
-                          <TableHead className="text-right">Đầu kỳ</TableHead>
-                          <TableHead className="text-right">Vào làm</TableHead>
-                          <TableHead className="text-right">Nghỉ việc</TableHead>
-                          <TableHead className="text-right">Cuối kỳ</TableHead>
-                          <TableHead className="text-right">Tỷ lệ nghỉ việc</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {data.months.map((month) => (
-                          <TableRow key={month.month}>
-                            <TableCell>{String(month.month).padStart(2, "0")}/{year}</TableCell>
-                            <TableCell className="text-right tabular-nums">{month.headcountStart}</TableCell>
-                            <TableCell className="text-right tabular-nums">{month.hires || "—"}</TableCell>
-                            <TableCell className="text-right tabular-nums">{month.terminations || "—"}</TableCell>
-                            <TableCell className="text-right tabular-nums">{month.headcountEnd}</TableCell>
-                            <TableCell className="text-right tabular-nums">{percent(Number(month.turnoverRate))}</TableCell>
-                          </TableRow>
-                        ))}
-                        <TableRow className="bg-muted/40 font-semibold hover:bg-muted/40">
-                          <TableCell>Cả kỳ</TableCell>
-                          <TableCell className="text-right tabular-nums">{data.headcountStart}</TableCell>
-                          <TableCell className="text-right tabular-nums">{data.hires}</TableCell>
-                          <TableCell className="text-right tabular-nums">{data.terminations}</TableCell>
-                          <TableCell className="text-right tabular-nums">{data.headcountEnd}</TableCell>
-                          <TableCell className="text-right tabular-nums">{percent(Number(data.turnoverRate))}</TableCell>
-                        </TableRow>
-                      </TableBody>
-                    </Table>
-                  </div>
-                </CardContent>
-              </Card>
-            </div>
+            <ReportSplitCard
+              title="Theo tháng"
+              description="Đầu kỳ + vào làm − nghỉ việc = cuối kỳ. Người nghỉ ngày nào thì không tính vào cuối ngày đó. Biểu đồ: quân số cuối tháng."
+              action={<ExportButton onClick={exportMonths} />}
+              table={(
+                      <div className="rounded-xl border">
+                        <Table>
+                          <TableHeader>
+                            <TableRow>
+                              <TableHead>Tháng</TableHead>
+                              <TableHead className="text-right">Đầu kỳ</TableHead>
+                              <TableHead className="text-right">Vào làm</TableHead>
+                              <TableHead className="text-right">Nghỉ việc</TableHead>
+                              <TableHead className="text-right">Cuối kỳ</TableHead>
+                              <TableHead className="text-right">Tỷ lệ nghỉ việc</TableHead>
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                            {data.months.map((month) => (
+                              <TableRow key={month.month}>
+                                <TableCell>{String(month.month).padStart(2, "0")}/{year}</TableCell>
+                                <TableCell className="text-right tabular-nums">{month.headcountStart}</TableCell>
+                                <TableCell className="text-right tabular-nums">{month.hires || "—"}</TableCell>
+                                <TableCell className="text-right tabular-nums">{month.terminations || "—"}</TableCell>
+                                <TableCell className="text-right tabular-nums">{month.headcountEnd}</TableCell>
+                                <TableCell className="text-right tabular-nums">{percent(Number(month.turnoverRate))}</TableCell>
+                              </TableRow>
+                            ))}
+                            <TableRow className="bg-muted/40 font-semibold hover:bg-muted/40">
+                              <TableCell>Cả kỳ</TableCell>
+                              <TableCell className="text-right tabular-nums">{data.headcountStart}</TableCell>
+                              <TableCell className="text-right tabular-nums">{data.hires}</TableCell>
+                              <TableCell className="text-right tabular-nums">{data.terminations}</TableCell>
+                              <TableCell className="text-right tabular-nums">{data.headcountEnd}</TableCell>
+                              <TableCell className="text-right tabular-nums">{percent(Number(data.turnoverRate))}</TableCell>
+                            </TableRow>
+                          </TableBody>
+                        </Table>
+                      </div>
+              )}
+              chart={(
+                <MonthlyColumnChart label={`Quân số cuối tháng năm ${year}`}
+                  points={Array.from({ length: 12 }, (_, index) => {
+                    const month = data.months.find((item) => item.month === index + 1)
+                    return { month: index + 1, value: month ? month.headcountEnd : null }
+                  })}
+                  format={(value) => Math.round(value).toLocaleString("vi-VN")} />
+              )}
+            />
 
             <Card>
               <CardHeader>
