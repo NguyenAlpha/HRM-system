@@ -5,11 +5,12 @@ import { useEffect, useMemo, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { ArrowLeft, Ban, Calculator, CheckCheck, Eye, FileSpreadsheet, Landmark, Loader2, Lock, Search, TriangleAlert, Undo2, Wallet } from "lucide-react"
 
+import { MasterDetail, selectableRowClass } from "@/components/common/master-detail"
 import { ActionsMenu, RowActionItem, RowActionsCell } from "@/components/common/row-actions"
 import {
   MY_PAYSLIPS_KEY,
   PAYROLL_PERIODS_KEY,
-  PayslipDialog,
+  PayslipPanel,
   PeriodSteps,
   hours,
   payslipInsurance,
@@ -81,7 +82,7 @@ export function PayrollPeriodPage({ periodId }: { periodId: string }) {
   const [revision, setRevision] = useState(0)
   const [loadedRevision, setLoadedRevision] = useState(-1)
   const [search, setSearch] = useState("")
-  const [selected, setSelected] = useState<Payslip | null>(null)
+  const [selectedId, setSelectedId] = useState<number | null>(null)
   const [explaining, setExplaining] = useState<Payslip | null>(null)
   const [confirm, setConfirm] = useState<Confirm | null>(null)
   const [markingPaid, setMarkingPaid] = useState(false)
@@ -119,7 +120,11 @@ export function PayrollPeriodPage({ periodId }: { periodId: string }) {
   }, [periodId, validId, revision])
 
   const hasOtherDeductions = payslips.some((slip) => slip.otherDeductions > 0)
-  const columns = hasOtherDeductions ? 10 : 9
+  // Looked up in the loaded sheet, so the panel follows a recalculated slip and closes when it is gone.
+  const selected = payslips.find((slip) => slip.id === selectedId) ?? null
+  // While the payslip panel is open the sheet is narrower: only who, work, gross and net stay (the rest is in the panel).
+  const full = selected === null
+  const columns = full ? (hasOtherDeductions ? 10 : 9) : 5
   const term = search.trim().toLowerCase()
   const shown = term
     ? payslips.filter((slip) => slip.employeeCodeSnapshot.toLowerCase().includes(term)
@@ -276,6 +281,12 @@ export function PayrollPeriodPage({ periodId }: { periodId: string }) {
               </div>
               <p className="text-xs text-muted-foreground">Đơn vị tính: đồng · Bấm một dòng để xem phiếu lương</p>
             </div>
+            <MasterDetail detail={selected && (
+              <PayslipPanel key={selected.id} payslip={selected}
+                title={`${selected.employeeNameSnapshot} · ${periodLabel(selected.periodYear, selected.periodMonth)}`}
+                onClose={() => setSelectedId(null)}
+                actions={<Button type="button" variant="outline" size="sm" onClick={() => setExplaining(selected)}><Calculator /> Cách tính lương</Button>} />
+            )}>
             <div className="overflow-x-auto rounded-xl border bg-card">
               <Table>
                 <TableHeader>
@@ -283,13 +294,13 @@ export function PayrollPeriodPage({ periodId }: { periodId: string }) {
                   <TableRow className="[&>th]:h-auto [&>th]:py-2 [&>th]:align-bottom [&>th]:whitespace-normal">
                     <TableHead>Nhân viên</TableHead>
                     <TableHead className="text-right">Công</TableHead>
-                    <TableHead className="text-right">Lương theo công</TableHead>
-                    <TableHead className="text-right">Phụ cấp</TableHead>
-                    <TableHead className="text-right">Tăng ca, thưởng</TableHead>
+                    {full && <TableHead className="text-right">Lương theo công</TableHead>}
+                    {full && <TableHead className="text-right">Phụ cấp</TableHead>}
+                    {full && <TableHead className="text-right">Tăng ca, thưởng</TableHead>}
                     <TableHead className="text-right">Tổng thu nhập</TableHead>
-                    <TableHead className="text-right">Bảo hiểm</TableHead>
-                    <TableHead className="text-right">Thuế TNCN</TableHead>
-                    {hasOtherDeductions && <TableHead className="text-right">Khấu trừ khác</TableHead>}
+                    {full && <TableHead className="text-right">Bảo hiểm</TableHead>}
+                    {full && <TableHead className="text-right">Thuế TNCN</TableHead>}
+                    {full && hasOtherDeductions && <TableHead className="text-right">Khấu trừ khác</TableHead>}
                     <TableHead className="text-right">Thực nhận</TableHead>
                     <TableHead className="text-right">Thao tác</TableHead>
                   </TableRow>
@@ -304,7 +315,7 @@ export function PayrollPeriodPage({ periodId }: { periodId: string }) {
                   ))}
 
                   {shown.map((slip) => (
-                    <TableRow key={slip.id} className="cursor-pointer whitespace-nowrap" onClick={() => setSelected(slip)}>
+                    <TableRow key={slip.id} className={`whitespace-nowrap ${selectableRowClass(slip.id === selectedId)}`} onClick={() => setSelectedId(slip.id)}>
                       <TableCell>
                         <span className="font-medium">{slip.employeeNameSnapshot}</span>
                         <span className="block text-xs text-muted-foreground">
@@ -315,16 +326,16 @@ export function PayrollPeriodPage({ periodId }: { periodId: string }) {
                         {hours(slip.payableWorkMinutes)}
                         <span className="block text-xs text-muted-foreground">/ {hours(slip.scheduledWorkMinutes)}</span>
                       </TableCell>
-                      <TableCell className="text-right tabular-nums">{amount(slip.basicSalaryPay)}</TableCell>
-                      <TableCell className="text-right tabular-nums">{amount(slip.allowancePay)}</TableCell>
-                      <TableCell className="text-right tabular-nums">{amount(extraEarnings(slip))}</TableCell>
+                      {full && <TableCell className="text-right tabular-nums">{amount(slip.basicSalaryPay)}</TableCell>}
+                      {full && <TableCell className="text-right tabular-nums">{amount(slip.allowancePay)}</TableCell>}
+                      {full && <TableCell className="text-right tabular-nums">{amount(extraEarnings(slip))}</TableCell>}
                       <TableCell className="text-right font-medium tabular-nums">{amount(slip.grossPay)}</TableCell>
-                      <TableCell className="text-right tabular-nums">{amount(payslipInsurance(slip))}</TableCell>
-                      <TableCell className="text-right tabular-nums">{amount(slip.personalIncomeTax)}</TableCell>
-                      {hasOtherDeductions && <TableCell className="text-right tabular-nums">{amount(slip.otherDeductions)}</TableCell>}
+                      {full && <TableCell className="text-right tabular-nums">{amount(payslipInsurance(slip))}</TableCell>}
+                      {full && <TableCell className="text-right tabular-nums">{amount(slip.personalIncomeTax)}</TableCell>}
+                      {full && hasOtherDeductions && <TableCell className="text-right tabular-nums">{amount(slip.otherDeductions)}</TableCell>}
                       <TableCell className="text-right font-semibold tabular-nums text-primary">{amount(slip.netPay)}</TableCell>
                       <RowActionsCell label={slip.employeeCodeSnapshot}>
-                        <RowActionItem icon={Eye} onClick={() => setSelected(slip)}>Xem phiếu lương</RowActionItem>
+                        <RowActionItem icon={Eye} onClick={() => setSelectedId(slip.id)}>Xem phiếu lương</RowActionItem>
                         <RowActionItem icon={Calculator} onClick={() => setExplaining(slip)}>Xem cách tính lương</RowActionItem>
                       </RowActionsCell>
                     </TableRow>
@@ -342,13 +353,13 @@ export function PayrollPeriodPage({ periodId }: { periodId: string }) {
                   <TableFooter>
                     <TableRow className="whitespace-nowrap font-semibold">
                       <TableCell colSpan={2}>Tổng {shown.length} nhân viên</TableCell>
-                      <TableCell className="text-right tabular-nums">{amount(sum(shown, (slip) => slip.basicSalaryPay))}</TableCell>
-                      <TableCell className="text-right tabular-nums">{amount(sum(shown, (slip) => slip.allowancePay))}</TableCell>
-                      <TableCell className="text-right tabular-nums">{amount(sum(shown, extraEarnings))}</TableCell>
+                      {full && <TableCell className="text-right tabular-nums">{amount(sum(shown, (slip) => slip.basicSalaryPay))}</TableCell>}
+                      {full && <TableCell className="text-right tabular-nums">{amount(sum(shown, (slip) => slip.allowancePay))}</TableCell>}
+                      {full && <TableCell className="text-right tabular-nums">{amount(sum(shown, extraEarnings))}</TableCell>}
                       <TableCell className="text-right tabular-nums">{amount(sum(shown, (slip) => slip.grossPay))}</TableCell>
-                      <TableCell className="text-right tabular-nums">{amount(sum(shown, payslipInsurance))}</TableCell>
-                      <TableCell className="text-right tabular-nums">{amount(sum(shown, (slip) => slip.personalIncomeTax))}</TableCell>
-                      {hasOtherDeductions && <TableCell className="text-right tabular-nums">{amount(sum(shown, (slip) => slip.otherDeductions))}</TableCell>}
+                      {full && <TableCell className="text-right tabular-nums">{amount(sum(shown, payslipInsurance))}</TableCell>}
+                      {full && <TableCell className="text-right tabular-nums">{amount(sum(shown, (slip) => slip.personalIncomeTax))}</TableCell>}
+                      {full && hasOtherDeductions && <TableCell className="text-right tabular-nums">{amount(sum(shown, (slip) => slip.otherDeductions))}</TableCell>}
                       <TableCell className="text-right tabular-nums text-primary">{amount(sum(shown, (slip) => slip.netPay))}</TableCell>
                       <TableCell />
                     </TableRow>
@@ -356,6 +367,7 @@ export function PayrollPeriodPage({ periodId }: { periodId: string }) {
                 )}
               </Table>
             </div>
+            </MasterDetail>
           </TabsContent>
 
           <TabsContent value="adjustments" className="mt-4">
@@ -372,7 +384,6 @@ export function PayrollPeriodPage({ periodId }: { periodId: string }) {
         </Tabs>
       </div>
 
-      {selected && <PayslipDialog payslip={selected} onClose={() => setSelected(null)} />}
       {explaining && <PayslipCalculationDialog payslip={explaining} onClose={() => setExplaining(null)} />}
 
       {calculating && period && (
